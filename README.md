@@ -148,6 +148,3 @@ All team members may contribute to development, testing, documentation, and proj
 
 SliceSync is currently being developed as part of the final capstone project. Features, documentation, and implementation details will continue to change throughout the project.
 
-## Academic Project
-
-This repository was created for educational purposes as part of an AAS capstone project in Computer Programming and Development.
