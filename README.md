@@ -143,8 +143,7 @@ This project is being completed as a group capstone project.
 All team members may contribute to development, testing, documentation, and project activities.
 
 ## Project Status
-
-🚧 **In Development**
+ **In Development**
 
 SliceSync is currently being developed as part of the final capstone project. Features, documentation, and implementation details will continue to change throughout the project.
 
