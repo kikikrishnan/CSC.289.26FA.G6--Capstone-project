@@ -91,8 +91,10 @@ Project documentation may include:
 
 The final technology stack will be added as development progresses.
 
-- **Frontend:** TBD
-- **Backend:** TBD
+## Project structure
+
+- `frontend/` - React app (Vite)
+- `backend/` - Flask API
 - **Database:** TBD
 - **Programming Language(s):** TBD
 - **Framework(s):** TBD
@@ -100,36 +102,31 @@ The final technology stack will be added as development progresses.
 - **Project Management:** Trello
 - **Communication:** Microsoft Teams
 
-## Project Structure
+## Frontend setup
 
-The repository structure will be updated as the application is developed.
-
-```text
-SliceSync/
-├── src/
-├── tests/
-├── docs/
-├── README.md
-└── ...
+```powershell
+cd frontend
+npm install
+npm run dev
 ```
 
-## Installation and Setup
+Frontend runs at `http://localhost:5173`.
 
-Setup instructions will be added once the application's development environment and dependencies are finalized.
+## Backend setup
 
-```bash
-# Clone the repository
-git clone <repository-url>
-
-# Move into the project directory
-cd SliceSync
-
-# Additional installation commands will be added here.
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python app.py
 ```
 
-## Running the Application
+Backend runs at `http://localhost:5000`.
 
-Instructions for starting the application will be added once the development stack is finalized.
+## API endpoint
+
+- `GET /api/health` returns backend health status.
 
 ## Team
 
@@ -146,4 +143,3 @@ All team members may contribute to development, testing, documentation, and proj
  **In Development**
 
 SliceSync is currently being developed as part of the final capstone project. Features, documentation, and implementation details will continue to change throughout the project.
-
