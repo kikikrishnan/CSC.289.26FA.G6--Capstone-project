@@ -69,7 +69,5 @@ The Agile Sprint Board contains the following lists:
 * Distributed development and testing tasks among all team members.
 * Started coding and testing the tasks assigned for Sprint #1.
 
-## Sprint #1 Backlog Screenshot
 
-**Sprint #1 Backlog screenshot here.**
 
