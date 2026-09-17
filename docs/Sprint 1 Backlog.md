@@ -59,8 +59,6 @@ The Agile Sprint Board contains the following lists:
 4. Testing
 5. Complete
 
-Tasks selected for Sprint #1 are moved from the Product Backlog to the Sprint #1 Backlog. When a team member starts a task, the card is moved to **In Progress**. After development, it is moved to **Testing**. Once the task has been tested and completed, it is moved to **Complete**.
-
 ## Sprint #1 Team Activities
 
 * Scheduled and conducted the Sprint #1 Planning meeting using Microsoft Teams.
