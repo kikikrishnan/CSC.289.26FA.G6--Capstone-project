@@ -12,7 +12,7 @@
 
 ## **TRELLO BOARD**
 
-{INSERT SCREEN CAPTURE(s) HERE}
+![Trello Board Sprint 1 .png](../Images/Trello%20Board%20Sprint%201%20.png)
 
 ## **STATUS UPDATE DETAILS**
 
