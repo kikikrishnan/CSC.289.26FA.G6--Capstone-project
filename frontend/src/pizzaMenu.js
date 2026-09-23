@@ -4,10 +4,12 @@ export const pizzas = [
     name: "Cheese Pizza",
     description: "Pizza Cheese pizza",
     price: "$10.99",
+    image: "",
   },
   {
     name: "Pepperoni Pizza",
     description: "Pizza Pepperoni pizza",
     price: "$12.99",
+    image: "",
   },
 ];

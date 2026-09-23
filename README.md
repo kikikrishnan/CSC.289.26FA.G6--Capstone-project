@@ -48,14 +48,23 @@ another object to the `pizzas` array:
   name: "Hawaiian Pizza",
   description: "Pizza Hawaiian pizza",
   price: "$13.99",
+  image: "/images/hawaiian-pizza.jpg",
 }
 ```
 
 Change `name` to change the displayed pizza name, `description` to change its
-description, and `price` to change its price. The temporary black image box is
-rendered automatically for every pizza. Replace the `pizza-image` element in
-`frontend/src/App.jsx` and its `.pizza-image` styles in `frontend/src/App.css`
-when real pizza images are ready.
+description, and `price` to change its price.
+
+To change a pizza image:
+
+1. Put the image file in `frontend/public/images/`, such as
+   `frontend/public/images/cheese-pizza.jpg`.
+2. Set that pizza's `image` value to `/images/cheese-pizza.jpg`.
+3. Save the file and refresh the browser.
+
+You can use `.jpg`, `.png`, `.webp`, or an image URL. Set `image` to `""` to
+show the black placeholder instead. If an image cannot load, the black
+placeholder remains visible.
 
 Instructions for starting the application will be added once the development stack is finalized.
 

@@ -102,8 +102,16 @@ function App() {
         <section className="menu-grid" aria-label="Pizza menu">
           {pizzas.map((pizza) => (
             <article className="pizza-card" key={pizza.name}>
-              <div className="pizza-image" role="img" aria-label={`${pizza.name} temporary image`}>
-                Temporary image
+              <div className="pizza-image">
+                {pizza.image && (
+                  <img
+                    src={pizza.image}
+                    alt={pizza.name}
+                    onError={(event) => {
+                      event.currentTarget.style.display = "none";
+                    }}
+                  />
+                )}
               </div>
               <div className="pizza-details">
                 <h2>{pizza.name}</h2>
