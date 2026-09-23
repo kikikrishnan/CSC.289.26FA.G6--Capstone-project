@@ -32,6 +32,30 @@ Backend runs at `http://localhost:5000`.
 ## API endpoint
 
 - `GET /api/health` returns backend health status.
+- `POST /api/register` creates an account.
+- `POST /api/login` validates credentials and returns a session token.
+- `GET /api/me` validates the current session.
+- `POST /api/logout` ends the current session.
+
+## Pizza menu
+
+The customer menu is displayed after a successful login. Pizza data is kept in
+`frontend/src/pizzaMenu.js`, so adding another pizza only requires adding
+another object to the `pizzas` array:
+
+```js
+{
+  name: "Hawaiian Pizza",
+  description: "Pizza Hawaiian pizza",
+  price: "$13.99",
+}
+```
+
+Change `name` to change the displayed pizza name, `description` to change its
+description, and `price` to change its price. The temporary black image box is
+rendered automatically for every pizza. Replace the `pizza-image` element in
+`frontend/src/App.jsx` and its `.pizza-image` styles in `frontend/src/App.css`
+when real pizza images are ready.
 
 Instructions for starting the application will be added once the development stack is finalized.
 
