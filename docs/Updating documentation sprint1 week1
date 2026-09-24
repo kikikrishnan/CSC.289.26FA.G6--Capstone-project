@@ -1,0 +1,40 @@
+# CSC289 Programming Capstone
+
+## Sprint Status Update
+
+**Status Update:** Sprint 1 – Week 1
+
+**Project Name:** SliceSync
+**Team Number:** Group 6
+**Team Lead/Scrum Master:** Krithika Krishnan
+
+### TRELLO BOARD
+
+**[Insert screenshot of current Sprint 1 Trello board here]**
+
+### STATUS UPDATE DETAILS
+
+**• Tasks Scheduled for this week:**
+
+1. Start Sprint 1 planning, coding, and testing.
+2. Review and refine the SliceSync SRS.
+3. Complete the Sprint 1 planning tasks.
+4. Set up the SliceSync development environment and GitHub repository.
+5. Begin development of the SliceSync frontend.
+6. Begin coding and testing Sprint 1 functionality.
+
+**• Tasks Completed this week [by Name]:**
+
+1. Reviewed and refined the SliceSync SRS. **[Krithika]**
+2. Completed the initial Project Development Plan. **[Krithika]**
+3. Created and organized the Sprint 1 Product Backlog and Sprint 1 Backlog in Trello. **[Krithika]**
+4. Set up the SliceSync GitHub repository and initial project structure. **[Krithika]**
+5. Selected Python with Flask for development. **[Team]**
+6. Developed the initial SliceSync customer-facing frontend pages. **[Krithika/Berkay]**
+7. Began coding and testing Sprint 1 functionality. **[Krithika/Berkay]**
+
+**• Problems/Challenges/Roadblocks:**
+
+1. Team communication and availability have been inconsistent – **status: not resolved**.
+2. Some team members have had limited participation in coding and GitHub activities – **status: not resolved**.
+3. Coordinating team members' development schedules has been challenging – **status: not resolved**.
