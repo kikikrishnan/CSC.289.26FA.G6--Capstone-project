@@ -128,6 +128,41 @@ Backend runs at `http://localhost:5000`.
 
 - `GET /api/health` returns backend health status.
 
+- ## Local Database Setup
+
+1. Install MySQL Server and MySQL Workbench.
+
+2. Create the SliceSync database by running:
+
+   database/schema.sql
+
+3. Add sample data by running:
+
+   database/sample_data.sql
+
+4. Create a local environment file in the backend folder:
+
+   backend/.env
+
+5. Copy the variables from `.env.example` and add your local MySQL credentials:
+
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_USER=root
+   DB_PASSWORD=your_mysql_password
+   DB_NAME=slicesync
+
+6. Install backend dependencies:
+
+   cd backend
+   pip install -r requirements.txt
+
+7. Run the Flask backend:
+
+   python app.py
+
+   
+
 ## Team
 
 This project is being completed as a group capstone project.
