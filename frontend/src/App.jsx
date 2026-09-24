@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { pizzas } from "./pizzaMenu";
+import { pizzaImages } from "./pizzaMenu";
 import "./App.css";
 
 function App() {
   const [mode, setMode] = useState("login");
   const [page, setPage] = useState("auth");
   const [user, setUser] = useState(null);
+  const [pizzas, setPizzas] = useState([]);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [health, setHealth] = useState(null);
   const [error, setError] = useState("");
@@ -27,6 +28,17 @@ function App() {
       })
       .catch(() => localStorage.removeItem("slicesync_token"));
   }, []);
+
+  useEffect(() => {
+    if (page !== "customer") return;
+    fetch("/api/pizzas")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load the pizza menu.");
+        return response.json();
+      })
+      .then((data) => setPizzas(data.pizzas))
+      .catch((err) => setError(err instanceof Error ? err.message : "Could not load the pizza menu."));
+  }, [page]);
 
   const checkHealth = async () => {
     setHealth(null);
@@ -103,9 +115,9 @@ function App() {
           {pizzas.map((pizza) => (
             <article className="pizza-card" key={pizza.name}>
               <div className="pizza-image">
-                {pizza.image && (
+                {pizzaImages[pizza.name] && (
                   <img
-                    src={pizza.image}
+                    src={pizzaImages[pizza.name] || ""}
                     alt={pizza.name}
                     onError={(event) => {
                       event.currentTarget.style.display = "none";

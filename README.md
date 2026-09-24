@@ -29,6 +29,10 @@ python app.py
 
 Backend runs at `http://localhost:5000`.
 
+The backend uses MySQL. Copy `backend/.env.example` to `backend/.env`, fill in
+the MySQL credentials, and run `database/schema.sql` in MySQL before starting
+the backend. Run `database/sample_data.sql` to add the initial pizza records.
+
 ## API endpoint
 
 - `GET /api/health` returns backend health status.
@@ -36,24 +40,23 @@ Backend runs at `http://localhost:5000`.
 - `POST /api/login` validates credentials and returns a session token.
 - `GET /api/me` validates the current session.
 - `POST /api/logout` ends the current session.
+- `GET /api/pizzas` returns the pizzas stored in MySQL.
 
 ## Pizza menu
 
-The customer menu is displayed after a successful login. Pizza data is kept in
-`frontend/src/pizzaMenu.js`, so adding another pizza only requires adding
-another object to the `pizzas` array:
+The customer menu is displayed after a successful login. Pizza names,
+descriptions, sizes, and prices are stored in the MySQL `pizzas` table and
+loaded through `GET /api/pizzas`. Add or edit database records to change the
+menu. Image paths are kept in `frontend/src/pizzaMenu.js`:
 
 ```js
-{
-  name: "Hawaiian Pizza",
-  description: "Pizza Hawaiian pizza",
-  price: "$13.99",
-  image: "/images/hawaiian-pizza.jpg",
-}
+export const pizzaImages = {
+  "Cheese Pizza": "/images/Pizza_ProductTile_CHEESE.jpg",
+  "Pepperoni Pizza": "",
+};
 ```
 
-Change `name` to change the displayed pizza name, `description` to change its
-description, and `price` to change its price.
+The object key must exactly match the pizza's MySQL `name`.
 
 To change a pizza image:
 
