@@ -91,16 +91,19 @@ Project documentation may include:
 
 The final technology stack will be added as development progresses.
 
-## Project structure
+## Project Structure
 
-- `frontend/` - React app (Vite)
-- `backend/` - Flask API
-- **Database:** TBD
-- **Programming Language(s):** TBD
-- **Framework(s):** TBD
-- **Version Control:** Git / GitHub
-- **Project Management:** Trello
-- **Communication:** Microsoft Teams
+*`frontend/` – HTML, CSS, and JavaScript frontend
+* `backend/` – Flask API and backend logic
+* **Database:** MySQL
+* **Programming Language(s):** Python, JavaScript, HTML, CSS
+* **Framework(s):** Flask
+* **Frontend:** HTML, CSS, JavaScript
+* **Version Control:** Git / GitHub
+* **Project Management:** Trello
+* **Communication:** Microsoft Teams
+
+
 
 ## Frontend setup
 
