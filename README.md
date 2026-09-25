@@ -107,13 +107,13 @@ The final technology stack will be added as development progresses.
 
 ## Frontend setup
 
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-Frontend runs at `http://localhost:5173`.
+Frontend Setup and Running
+Open the SliceSync project in any IDE
+Open the frontend/ folder.
+Find the index.html file.
+Right-click index.html.
+Select Open with Live Server.
+The SliceSync frontend will open in your web browser.
 
 ## Backend setup
 
