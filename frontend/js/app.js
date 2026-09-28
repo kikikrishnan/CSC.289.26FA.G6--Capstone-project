@@ -1,33 +1,430 @@
-const pizzas=[
-{id:1,name:"Classic Cheese",desc:"Tomato sauce, mozzarella cheese, and Italian seasoning.",price:10.99},
-{id:2,name:"Pepperoni",desc:"Tomato sauce, mozzarella, and classic pepperoni.",price:12.99},
-{id:3,name:"Veggie Supreme",desc:"Mushrooms, onions, bell peppers, olives, and mozzarella.",price:13.99},
-{id:4,name:"Chicken BBQ",desc:"Grilled chicken, BBQ sauce, red onion, and mozzarella.",price:14.99}];
-const sizes=[["Small",0],["Medium",2],["Large",4]];
-const toppings=[["Extra Cheese",1.5],["Mushrooms",1],["Onions",1],["Green Peppers",1],["Olives",1],["Jalapeños",1]];
-let user=JSON.parse(localStorage.user||"null"),cart=JSON.parse(localStorage.cart||"[]"),order=JSON.parse(localStorage.order||"null");
-let pizza=null,size="Medium",chosen=[],qty=1;
-const money=n=>"$"+Number(n).toFixed(2);
-function save(){localStorage.user=JSON.stringify(user);localStorage.cart=JSON.stringify(cart);localStorage.order=JSON.stringify(order)}
-function nav(){document.querySelector("#nav").innerHTML=user?`<button onclick="page('menu')">Menu</button><button onclick="page('tracking')">Track Order</button><button onclick="page('cart')">Cart <b>${cart.length}</b></button><button onclick="logout()">Log out</button>`:""}
-function page(p){nav();let a=document.querySelector("#app");({login:login,register:register,menu:menu,cart:cartPage,checkout:checkout,confirmation:confirmation,tracking:tracking}[p])(a)}
-function login(a){a.innerHTML=`<section class="auth"><div class="card"><div class="logo">🍕</div><small>WELCOME BACK</small><h1>Sign in to SliceSync</h1><p>Order your favorite pizza in just a few clicks.</p><form onsubmit="doLogin(event)"><label>Email<input id="email" type="email" required></label><label>Password<input type="password" required></label><button class="primary">Sign In</button></form><hr><button class="secondary" onclick="page('register')">Create an Account</button></div></section>`}
-function doLogin(e){e.preventDefault();let email=document.querySelector("#email").value;user={name:email.split("@")[0],email};save();page("menu")}
-function register(a){a.innerHTML=`<section class="auth"><div class="card"><div class="logo">🍕</div><small>CREATE ACCOUNT</small><h1>Join SliceSync</h1><p>Create an account to start ordering.</p><form onsubmit="doRegister(event)"><label>Full Name<input id="name" required></label><label>Email<input id="email" type="email" required></label><label>Password<input type="password" minlength="6" required></label><button class="primary">Create Account</button></form><p>Already have an account? <button class="link" onclick="page('login')">Sign in</button></p></div></section>`}
-function doRegister(e){e.preventDefault();user={name:document.querySelector("#name").value,email:document.querySelector("#email").value};save();page("menu")}
-function logout(){user=null;cart=[];save();page("login")}
-function menu(a){a.innerHTML=`<section class="content"><div class="hero"><div><small>SLICE IT YOUR WAY</small><h1>Good pizza.<br><span>Simple ordering.</span></h1><p>Hi ${user.name}! Choose a pizza, customize it, and place your order.</p><button class="primary" onclick="document.querySelector('#products').scrollIntoView()">Browse Menu</button></div><div class="heroPizza">🍕</div></div><div class="heading" id="products"><div><small>OUR MENU</small><h2>Choose your pizza</h2></div><button class="secondary" onclick="page('cart')">View Cart</button></div><div class="grid">${pizzas.map(x=>`<article class="pizza"><div class="pizzaImg">🍕</div><div><div class="title"><h3>${x.name}</h3><b>${money(x.price)}</b></div><p>${x.desc}</p><button class="primary full" onclick="customize(${x.id})">Customize</button></div></article>`).join("")}</div></section>`}
-function customize(id){pizza=pizzas.find(x=>x.id===id);size="Medium";chosen=[];qty=1;modal()}
-function price(){return pizza.price+sizes.find(x=>x[0]===size)[1]+chosen.reduce((s,n)=>s+toppings.find(x=>x[0]===n)[1],0)}
-function modal(){document.querySelector("#modal")?.remove();let d=document.createElement("div");d.id="modal";d.className="backdrop";d.innerHTML=`<div class="modal"><button class="close" onclick="closeModal()">×</button><div class="modalPizza">🍕</div><small>CUSTOMIZE YOUR PIZZA</small><h2>${pizza.name}</h2><p>${pizza.desc}</p><h3>Choose a size</h3><div class="choices">${sizes.map(x=>`<button class="${x[0]===size?"selected":""}" onclick="size='${x[0]}';modal()">${x[0]}<small>${x[1]?"+$"+x[1]:"Included"}</small></button>`).join("")}</div><h3>Extra toppings</h3><div class="toppings">${toppings.map(x=>`<label><input type="checkbox" ${chosen.includes(x[0])?"checked":""} onchange="toggle('${x[0]}')">${x[0]} <small>+$${x[1]}</small></label>`).join("")}</div><div class="modalFoot"><span><button onclick="qty=Math.max(1,qty-1);modal()">−</button> ${qty} <button onclick="qty++;modal()">+</button></span><button class="primary" onclick="add()">Add to Cart · ${money(price()*qty)}</button></div></div>`;document.body.appendChild(d)}
-function toggle(n){chosen=chosen.includes(n)?chosen.filter(x=>x!==n):[...chosen,n];modal()}
-function closeModal(){document.querySelector("#modal")?.remove()}
-function add(){cart.push({id:Date.now(),name:pizza.name,size,toppings:[...chosen],qty,price:price()});save();closeModal();page("cart")}
-function total(){return cart.reduce((s,x)=>s+x.price*x.qty,0)}
-function cartPage(a){if(!cart.length){a.innerHTML=`<section class="content narrow"><div class="heading"><small>YOUR ORDER</small><h1>Shopping Cart</h1></div><div class="empty">🛒<h2>Your cart is empty</h2><p>Add a pizza from the menu to get started.</p><button class="primary" onclick="page('menu')">Browse Menu</button></div></section>`;return}a.innerHTML=`<section class="content narrow"><div class="heading"><small>YOUR ORDER</small><h1>Shopping Cart</h1></div><div>${cart.map(x=>`<div class="cart"><div class="icon">🍕</div><div><h3>${x.name}</h3><p>${x.size} · ${x.toppings.length?x.toppings.join(", "):"No extra toppings"} · Qty: ${x.qty}</p></div><b>${money(x.price*x.qty)}</b><button class="link" onclick="removeItem(${x.id})">Remove</button></div>`).join("")}</div><div class="summary"><div>Subtotal <b>${money(total())}</b></div><div>Tax <b>${money(total()*.07)}</b></div><h3>Total <b>${money(total()*1.07)}</b></h3><button class="primary full" onclick="page('checkout')">Continue to Checkout</button></div></section>`}
-function removeItem(id){cart=cart.filter(x=>x.id!==id);save();page("cart")}
-function checkout(a){a.innerHTML=`<section class="content narrow"><div class="heading"><small>CHECKOUT</small><h1>Place Your Order</h1></div><form class="form card" onsubmit="placeOrder(event)"><h2>Customer Information</h2><label>Full Name<input value="${user.name}" required></label><label>Phone Number<input type="tel" required></label><label>Delivery / Pickup<input placeholder="Pickup or delivery address" required></label><label>Order Notes<textarea rows="3"></textarea></label><div class="actions"><button type="button" class="secondary" onclick="page('cart')">Back to Cart</button><button class="primary">Place Order · ${money(total()*1.07)}</button></div></form></section>`}
-function placeOrder(e){e.preventDefault();order={id:"SS-"+Math.floor(100000+Math.random()*900000),total:total()*1.07,status:"Placed"};cart=[];save();page("confirmation")}
-function confirmation(a){a.innerHTML=`<section class="auth"><div class="card center"><div class="success">✓</div><small>ORDER CONFIRMED</small><h1>Thank you for your order!</h1><p>Your SliceSync order has been placed successfully.</p><div class="row"><span>Order Number</span><b>${order.id}</b></div><div class="row"><span>Total</span><b>${money(order.total)}</b></div><button class="primary" onclick="page('tracking')">Track Order</button> <button class="secondary" onclick="page('menu')">Back to Menu</button></div></section>`}
-function tracking(a){let ss=["Placed","Preparing","Ready","Completed"],i=order?ss.indexOf(order.status):-1;a.innerHTML=`<section class="content narrow"><div class="heading"><small>ORDER TRACKING</small><h1>Track Your Order</h1></div>${order?`<div class="card"><div class="row"><span>Order</span><b>${order.id}</b></div><div class="steps">${ss.map((s,n)=>`<div class="${n<=i?"active":""}"><span>${n<=i?"✓":n+1}</span><b>${s}</b></div>`).join("")}</div><p class="center">Current status: <b>${order.status}</b></p><button class="secondary" onclick="page('menu')">Order More Pizza</button></div>`:`<div class="empty">📦<h2>No active order</h2><button class="primary" onclick="page('menu')">Browse Menu</button></div>`}</section>`}
-page(user?"menu":"login");
+const API_BASE = "http://localhost:5000/api";
+
+function readStored(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+let token = localStorage.getItem("token") || "";
+let user = readStored("user", null);
+let cart = readStored("cart", []);
+let order = readStored("order", null);
+let pizzas = [];
+let selectedPizza = null;
+let selectedSize = null;
+
+const money = amount => "$" + Number(amount).toFixed(2);
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[character]);
+}
+
+function save() {
+  localStorage.setItem("token", token);
+  localStorage.setItem("user", JSON.stringify(user));
+  localStorage.setItem("cart", JSON.stringify(cart));
+  localStorage.setItem("order", JSON.stringify(order));
+}
+
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+
+  if (options.body) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers
+  });
+
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(result.error || "The request failed.");
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function nav() {
+  document.querySelector("#nav").innerHTML = user
+    ? `<button onclick="page('menu')">Menu</button>
+       <button onclick="page('tracking')">Track Order</button>
+       <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
+       <button onclick="logout()">Log out</button>`
+    : "";
+}
+
+function page(name) {
+  nav();
+  const app = document.querySelector("#app");
+  const pages = {
+    login,
+    register,
+    menu,
+    cart: cartPage,
+    checkout,
+    confirmation,
+    tracking
+  };
+  pages[name](app);
+}
+
+function login(app) {
+  app.innerHTML = `
+    <section class="auth"><div class="card">
+      <div class="logo">🍕</div><small>WELCOME BACK</small>
+      <h1>Sign in to SliceSync</h1>
+      <p>Order your favorite pizza in just a few clicks.</p>
+      <form onsubmit="doLogin(event)">
+        <label>Email<input id="email" type="email" required></label>
+        <label>Password<input id="password" type="password" required></label>
+        <button class="primary">Sign In</button>
+      </form>
+      <hr>
+      <button class="secondary" onclick="page('register')">Create an Account</button>
+    </div></section>`;
+}
+
+async function doLogin(event) {
+  event.preventDefault();
+  try {
+    const result = await api("/login", {
+      method: "POST",
+      body: JSON.stringify({
+        email: document.querySelector("#email").value,
+        password: document.querySelector("#password").value
+      })
+    });
+    token = result.token;
+    user = result.user;
+    save();
+    page("menu");
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+function register(app) {
+  app.innerHTML = `
+    <section class="auth"><div class="card">
+      <div class="logo">🍕</div><small>CREATE ACCOUNT</small>
+      <h1>Join SliceSync</h1>
+      <p>Create an account to start ordering.</p>
+      <form onsubmit="doRegister(event)">
+        <label>Full Name<input id="name" required></label>
+        <label>Email<input id="email" type="email" required></label>
+        <label>Password<input id="password" type="password" minlength="6" required></label>
+        <button class="primary">Create Account</button>
+      </form>
+      <p>Already have an account?
+        <button class="link" onclick="page('login')">Sign in</button>
+      </p>
+    </div></section>`;
+}
+
+async function doRegister(event) {
+  event.preventDefault();
+  try {
+    const result = await api("/register", {
+      method: "POST",
+      body: JSON.stringify({
+        name: document.querySelector("#name").value,
+        email: document.querySelector("#email").value,
+        password: document.querySelector("#password").value
+      })
+    });
+    token = result.token;
+    user = result.user;
+    save();
+    page("menu");
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+function logout() {
+  token = "";
+  user = null;
+  cart = [];
+  order = null;
+  save();
+  page("login");
+}
+
+async function menu(app) {
+  app.innerHTML = `<section class="content"><p>Loading menu...</p></section>`;
+
+  try {
+    pizzas = await api("/pizzas");
+  } catch (error) {
+    if (error.status === 401) {
+      logout();
+      return;
+    }
+    app.innerHTML = `
+      <section class="content">
+        <p>${escapeHtml(error.message)}</p>
+        <button class="primary" onclick="page('menu')">Try again</button>
+      </section>`;
+    return;
+  }
+
+  app.innerHTML = `
+    <section class="content">
+      <div class="hero"><div>
+        <small>SLICE IT YOUR WAY</small>
+        <h1>Good pizza.<br><span>Simple ordering.</span></h1>
+        <p>Hi ${escapeHtml(user.name)}! Choose a pizza and place your order.</p>
+        <button class="primary" onclick="document.querySelector('#products').scrollIntoView()">
+          Browse Menu
+        </button>
+      </div><div class="heroPizza">🍕</div></div>
+      <div class="heading" id="products">
+        <div><small>OUR MENU</small><h2>Choose your pizza</h2></div>
+        <button class="secondary" onclick="page('cart')">View Cart</button>
+      </div>
+      <div class="grid">
+        ${pizzas.map(pizza => `
+          <article class="pizza">
+            <div class="pizzaImg">🍕</div>
+            <div>
+              <div class="title">
+                <h3>${escapeHtml(pizza.name)}</h3>
+                <b>From ${money(Math.min(...pizza.sizes.map(size => size.price)))}</b>
+              </div>
+              <p>${escapeHtml(pizza.description)}</p>
+              <button class="primary full" onclick="customize(${pizza.id})">Choose size</button>
+            </div>
+          </article>`).join("")}
+      </div>
+    </section>`;
+}
+
+function customize(pizzaId) {
+  selectedPizza = pizzas.find(pizza => pizza.id === pizzaId);
+  selectedSize = selectedPizza.sizes[0];
+  showCustomizeModal();
+}
+
+function showCustomizeModal() {
+  document.querySelector("#modal")?.remove();
+
+  const modal = document.createElement("div");
+  modal.id = "modal";
+  modal.className = "backdrop";
+  modal.innerHTML = `
+    <div class="modal">
+      <button class="close" onclick="closeModal()">×</button>
+      <div class="modalPizza">🍕</div>
+      <small>CHOOSE YOUR SIZE</small>
+      <h2>${escapeHtml(selectedPizza.name)}</h2>
+      <p>${escapeHtml(selectedPizza.description)}</p>
+      <div class="choices">
+        ${selectedPizza.sizes.map(size => `
+          <button class="${size.id === selectedSize.id ? "selected" : ""}"
+            onclick="selectSize(${size.id})">
+            ${escapeHtml(size.size)}
+            <small>${money(size.price)}</small>
+          </button>`).join("")}
+      </div>
+      <div class="modalFoot">
+        <button class="primary" onclick="addToCart()">Add to Cart · ${money(selectedSize.price)}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+}
+
+function selectSize(sizeId) {
+  selectedSize = selectedPizza.sizes.find(size => size.id === sizeId);
+  showCustomizeModal();
+}
+
+function closeModal() {
+  document.querySelector("#modal")?.remove();
+}
+
+function addToCart() {
+  cart.push({
+    id: Date.now(),
+    pizza_id: selectedSize.id,
+    name: selectedPizza.name,
+    size: selectedSize.size,
+    price: selectedSize.price,
+    quantity: 1
+  });
+  save();
+  closeModal();
+  page("cart");
+}
+
+function subtotal() {
+  return cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+}
+
+function cartPage(app) {
+  if (!cart.length) {
+    app.innerHTML = `
+      <section class="content narrow">
+        <div class="heading"><small>YOUR ORDER</small><h1>Shopping Cart</h1></div>
+        <div class="empty">🛒<h2>Your cart is empty</h2>
+          <p>Add a pizza from the menu to get started.</p>
+          <button class="primary" onclick="page('menu')">Browse Menu</button>
+        </div>
+      </section>`;
+    return;
+  }
+
+  const tax = subtotal() * 0.07;
+  app.innerHTML = `
+    <section class="content narrow">
+      <div class="heading"><small>YOUR ORDER</small><h1>Shopping Cart</h1></div>
+      <div>
+        ${cart.map(item => `
+          <div class="cart">
+            <div class="icon">🍕</div>
+            <div><h3>${escapeHtml(item.name)}</h3>
+              <p>${escapeHtml(item.size)} · Qty: ${item.quantity}</p>
+            </div>
+            <b>${money(item.price * item.quantity)}</b>
+            <button class="link" onclick="removeItem(${item.id})">Remove</button>
+          </div>`).join("")}
+      </div>
+      <div class="summary">
+        <div>Subtotal <b>${money(subtotal())}</b></div>
+        <div>Tax <b>${money(tax)}</b></div>
+        <h3>Total <b>${money(subtotal() + tax)}</b></h3>
+        <button class="primary full" onclick="page('checkout')">Continue to Checkout</button>
+      </div>
+    </section>`;
+}
+
+function removeItem(itemId) {
+  cart = cart.filter(item => item.id !== itemId);
+  save();
+  page("cart");
+}
+
+function checkout(app) {
+  app.innerHTML = `
+    <section class="content narrow">
+      <div class="heading"><small>CHECKOUT</small><h1>Place Your Order</h1></div>
+      <div class="form card">
+        <h2>Order Summary</h2>
+        <p>${cart.length} item(s)</p>
+        <div class="row"><span>Total including tax</span>
+          <b>${money(subtotal() * 1.07)}</b>
+        </div>
+        <div class="actions">
+          <button class="secondary" onclick="page('cart')">Back to Cart</button>
+          <button class="primary" onclick="placeOrder()">Place Order</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+async function placeOrder() {
+  try {
+    order = await api("/orders", {
+      method: "POST",
+      body: JSON.stringify({
+        items: cart.map(item => ({
+          pizza_id: item.pizza_id,
+          quantity: item.quantity
+        }))
+      })
+    });
+    cart = [];
+    save();
+    page("confirmation");
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+function confirmation(app) {
+  if (!order) {
+    page("menu");
+    return;
+  }
+
+  app.innerHTML = `
+    <section class="auth"><div class="card center">
+      <div class="success">✓</div><small>ORDER CONFIRMED</small>
+      <h1>Thank you for your order!</h1>
+      <p>Your SliceSync order has been placed successfully.</p>
+      <div class="row"><span>Order Number</span><b>${order.order_id}</b></div>
+      <div class="row"><span>Total</span><b>${money(order.total_amount)}</b></div>
+      <button class="primary" onclick="page('tracking')">Track Order</button>
+      <button class="secondary" onclick="page('menu')">Back to Menu</button>
+    </div></section>`;
+}
+
+async function tracking(app) {
+  if (!order?.order_id) {
+    app.innerHTML = `
+      <section class="content narrow">
+        <div class="heading"><small>ORDER TRACKING</small><h1>Track Your Order</h1></div>
+        <div class="empty">📦<h2>No active order</h2>
+          <button class="primary" onclick="page('menu')">Browse Menu</button>
+        </div>
+      </section>`;
+    return;
+  }
+
+  app.innerHTML = `<section class="content narrow"><p>Loading order...</p></section>`;
+
+  try {
+    const currentOrder = await api(`/orders/${order.order_id}`);
+    order = currentOrder;
+    save();
+
+    const statuses = ["Placed", "Preparing", "Ready", "Completed"];
+    const currentStep = statuses.indexOf(currentOrder.status);
+
+    app.innerHTML = `
+      <section class="content narrow">
+        <div class="heading"><small>ORDER TRACKING</small><h1>Track Your Order</h1></div>
+        <div class="card">
+          <div class="row"><span>Order</span><b>${currentOrder.order_id}</b></div>
+          <div class="steps">
+            ${statuses.map((status, index) => `
+              <div class="${index <= currentStep ? "active" : ""}">
+                <span>${index <= currentStep ? "✓" : index + 1}</span>
+                <b>${escapeHtml(status)}</b>
+              </div>`).join("")}
+          </div>
+          <p class="center">Current status: <b>${escapeHtml(currentOrder.status)}</b></p>
+          <p>${currentOrder.items.map(item =>
+            `${escapeHtml(item.quantity)} × ${escapeHtml(item.size)} ${escapeHtml(item.name)}`
+          ).join("<br>")}</p>
+          <button class="secondary" onclick="page('menu')">Order More Pizza</button>
+        </div>
+      </section>`;
+  } catch (error) {
+    if (error.status === 401) {
+      logout();
+      return;
+    }
+    app.innerHTML = `
+      <section class="content narrow">
+        <p>${escapeHtml(error.message)}</p>
+        <button class="primary" onclick="page('tracking')">Try again</button>
+      </section>`;
+  }
+}
+
+page(user && token ? "menu" : "login");
