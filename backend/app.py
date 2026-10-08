@@ -10,7 +10,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import get_db_connection
 
-
 app = Flask(__name__)
 CORS(app)
 
@@ -38,6 +37,7 @@ def require_auth(handler):
             return error("Session expired. Please sign in again.", 401)
 
         g.user_id = payload.get("user_id")
+        g.role = payload.get("role")
         if not g.user_id:
             return error("Invalid session.", 401)
 
@@ -46,16 +46,39 @@ def require_auth(handler):
     return wrapped
 
 
+def require_role(*allowed_roles):
+    def decorator(handler):
+        @wraps(handler)
+        @require_auth
+        def wrapped(*args, **kwargs):
+            if g.role not in allowed_roles:
+                return error("Permission denied.", 403)
+
+            return handler(*args, **kwargs)
+
+        return wrapped
+
+    return decorator
+
+
 def auth_response(user):
-    token = token_signer.dumps({"user_id": user["user_id"]})
-    return jsonify({
-        "token": token,
-        "user": {
-            "id": user["user_id"],
-            "name": user["name"],
-            "email": user["email"],
-        },
-    })
+    token = token_signer.dumps(
+        {
+            "user_id": user["user_id"],
+            "role": user.get("role", "customer"),
+        }
+    )
+    return jsonify(
+        {
+            "token": token,
+            "user": {
+                "id": user["user_id"],
+                "name": user["name"],
+                "email": user["email"],
+                "role": user.get("role", "customer"),
+            },
+        }
+    )
 
 
 @app.get("/api/health")
@@ -71,7 +94,9 @@ def register():
     password = str(data.get("password", ""))
 
     if not name or not email or len(password) < 6:
-        return error("Enter a name, valid email, and password of at least 6 characters.", 400)
+        return error(
+            "Enter a name, valid email, and password of at least 6 characters.", 400
+        )
 
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
@@ -109,9 +134,10 @@ def login():
     cursor = connection.cursor(dictionary=True)
     try:
         cursor.execute(
-            "SELECT user_id, name, email, password_hash FROM users WHERE email = %s",
+            "SELECT user_id, name, email, password_hash, role FROM users WHERE email = %s",
             (email,),
         )
+
         user = cursor.fetchone()
     finally:
         cursor.close()
@@ -146,16 +172,17 @@ def get_pizzas():
         pizza = grouped[row["name"]]
         pizza["name"] = row["name"]
         pizza["description"] = row["description"] or ""
-        pizza["sizes"].append({
-            "id": row["pizza_id"],
-            "size": row["size"],
-            "price": float(row["price"]),
-        })
+        pizza["sizes"].append(
+            {
+                "id": row["pizza_id"],
+                "size": row["size"],
+                "price": float(row["price"]),
+            }
+        )
 
-    return jsonify([
-        {"id": item["sizes"][0]["id"], **item}
-        for item in grouped.values()
-    ])
+    return jsonify(
+        [{"id": item["sizes"][0]["id"], **item} for item in grouped.values()]
+    )
 
 
 @app.post("/api/orders")
@@ -226,13 +253,15 @@ def create_order():
         cursor.close()
         connection.close()
 
-    return jsonify({
-        "order_id": order_id,
-        "subtotal": subtotal,
-        "tax": tax,
-        "total_amount": total,
-        "status": "Placed",
-    }), 201
+    return jsonify(
+        {
+            "order_id": order_id,
+            "subtotal": subtotal,
+            "tax": tax,
+            "total_amount": total,
+            "status": "Placed",
+        }
+    ), 201
 
 
 @app.get("/api/orders/<int:order_id>")
@@ -269,21 +298,176 @@ def get_order(order_id):
         cursor.close()
         connection.close()
 
-    return jsonify({
-        "order_id": order["order_id"],
-        "status": order["status"],
-        "total_amount": float(order["total_amount"]),
-        "order_date": order["order_date"].isoformat() if order["order_date"] else None,
-        "items": [
+    return jsonify(
+        {
+            "order_id": order["order_id"],
+            "status": order["status"],
+            "total_amount": float(order["total_amount"]),
+            "order_date": order["order_date"].isoformat()
+            if order["order_date"]
+            else None,
+            "items": [
+                {
+                    "name": item["name"],
+                    "size": item["size"],
+                    "quantity": item["quantity"],
+                    "item_price": float(item["item_price"]),
+                }
+                for item in items
+            ],
+        }
+    )
+
+
+@app.get("/api/employee/orders")
+@require_role("employee", "manager")
+def employee_get_orders():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    try:
+        cursor.execute(
+            """
+            SELECT
+                orders.order_id,
+                users.name AS customer_name,
+                orders.status,
+                orders.total_amount,
+                orders.order_date
+            FROM orders
+            JOIN users ON users.user_id = orders.user_id
+            ORDER BY orders.order_date DESC
+            """
+        )
+        orders = cursor.fetchall()
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify(
+        [
             {
-                "name": item["name"],
-                "size": item["size"],
-                "quantity": item["quantity"],
-                "item_price": float(item["item_price"]),
+                "order_id": order["order_id"],
+                "customer_name": order["customer_name"],
+                "status": order["status"],
+                "total_amount": float(order["total_amount"]),
+                "order_date": (
+                    order["order_date"].isoformat() if order["order_date"] else None
+                ),
             }
-            for item in items
-        ],
-    })
+            for order in orders
+        ]
+    )
+
+
+@app.patch("/api/employee/orders/<int:order_id>/status")
+@require_role("employee", "manager")
+def employee_update_order_status(order_id):
+    data = request.get_json(silent=True) or {}
+    status = str(data.get("status", "")).strip()
+
+    allowed_statuses = {"Preparing", "Ready", "Completed"}
+
+    if status not in allowed_statuses:
+        return error(
+            "Status must be Preparing, Ready, or Completed.",
+            400,
+        )
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    try:
+        cursor.execute(
+            "SELECT order_id FROM orders WHERE order_id = %s",
+            (order_id,),
+        )
+        order = cursor.fetchone()
+
+        if not order:
+            return error("Order not found.", 404)
+
+        cursor.execute(
+            """
+            UPDATE orders
+            SET status = %s
+            WHERE order_id = %s
+            """,
+            (status, order_id),
+        )
+        connection.commit()
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify(
+        {
+            "order_id": order_id,
+            "status": status,
+            "message": "Order status updated successfully.",
+        }
+    )
+
+
+@app.get("/api/reports/sales")
+@require_role("manager")
+def sales_report():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    try:
+        cursor.execute(
+            """
+            SELECT
+                COUNT(*) AS total_orders,
+                COALESCE(SUM(total_amount), 0) AS total_sales,
+                COALESCE(AVG(total_amount), 0) AS average_order
+            FROM orders
+            WHERE status = 'Completed'
+            """
+        )
+        summary = cursor.fetchone()
+
+        cursor.execute(
+            """
+            SELECT
+                orders.order_id,
+                users.name AS customer_name,
+                orders.total_amount,
+                orders.status,
+                orders.order_date
+            FROM orders
+            JOIN users ON users.user_id = orders.user_id
+            WHERE orders.status = 'Completed'
+            ORDER BY orders.order_date DESC
+            """
+        )
+        completed_orders = cursor.fetchall()
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify(
+        {
+            "summary": {
+                "total_orders": summary["total_orders"],
+                "total_sales": float(summary["total_sales"]),
+                "average_order": float(summary["average_order"]),
+            },
+            "orders": [
+                {
+                    "order_id": order["order_id"],
+                    "customer_name": order["customer_name"],
+                    "total_amount": float(order["total_amount"]),
+                    "status": order["status"],
+                    "order_date": (
+                        order["order_date"].isoformat() if order["order_date"] else None
+                    ),
+                }
+                for order in completed_orders
+            ],
+        }
+    )
 
 
 if __name__ == "__main__":

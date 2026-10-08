@@ -69,3 +69,22 @@ VALUES
     1,
     15.99
 );
+INSERT INTO users (
+    name,
+    email,
+    password_hash,
+    role
+)
+VALUES
+(
+    'Test Employee',
+    'employee@slicesync.com',
+    'scrypt:32768:8:1$7JfNJp07GW0DCTJz$aba1bb08ec317d89a29150564e09b975454ab9a8cf27086fb0c38eb69d901baa9b2bc70e4281fa3d05a87c4e19bb8f529ac756a886f25c3387b74d15504ff8c7',
+    'employee'
+),
+(
+    'Test Manager',
+    'manager@slicesync.com',
+    'scrypt:32768:8:1$7JfNJp07GW0DCTJz$aba1bb08ec317d89a29150564e09b975454ab9a8cf27086fb0c38eb69d901baa9b2bc70e4281fa3d05a87c4e19bb8f529ac756a886f25c3387b74d15504ff8c7',
+    'manager'
+);

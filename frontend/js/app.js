@@ -60,17 +60,32 @@ async function api(path, options = {}) {
 }
 
 function nav() {
-  document.querySelector("#nav").innerHTML = user
-    ? `<button onclick="page('menu')">Menu</button>
-       <button onclick="page('tracking')">Track Order</button>
-       <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
-       <button onclick="logout()">Log out</button>`
-    : "";
+  if (!user) {
+    document.querySelector("#nav").innerHTML = "";
+    return;
+  }
+
+  if (user.role === "manager") {
+    document.querySelector("#nav").innerHTML = `
+      <button onclick="page('employeeOrders')">Customer Orders</button>
+      <button onclick="page('salesReport')">Sales Reports</button>
+      <button onclick="logout()">Log out</button>`;
+  } else if (user.role === "employee") {
+    document.querySelector("#nav").innerHTML = `
+      <button onclick="page('employeeOrders')">Customer Orders</button>
+      <button onclick="logout()">Log out</button>`;
+  } else {
+    document.querySelector("#nav").innerHTML = `
+      <button onclick="page('menu')">Menu</button>
+      <button onclick="page('tracking')">Track Order</button>
+      <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
+      <button onclick="logout()">Log out</button>`;
+  }
 }
 
 function page(name) {
   nav();
-  const app = document.querySelector("#app");
+
   const pages = {
     login,
     register,
@@ -78,8 +93,13 @@ function page(name) {
     cart: cartPage,
     checkout,
     confirmation,
-    tracking
+    tracking,
+    employeeOrders,
+    salesReport
   };
+document.querySelector("#app")
+
+  const app = document.querySelector("#app");
   pages[name](app);
 }
 
@@ -101,6 +121,7 @@ function login(app) {
 
 async function doLogin(event) {
   event.preventDefault();
+
   try {
     const result = await api("/login", {
       method: "POST",
@@ -109,15 +130,23 @@ async function doLogin(event) {
         password: document.querySelector("#password").value
       })
     });
+
     token = result.token;
     user = result.user;
     save();
-    page("menu");
+
+    if (user.role === "manager") {
+      page("salesReport");
+    } else if (user.role === "employee") {
+      page("employeeOrders");
+    } else {
+      page("menu");
+    }
+
   } catch (error) {
     alert(error.message);
   }
 }
-
 function register(app) {
   app.innerHTML = `
     <section class="auth"><div class="card">
@@ -426,5 +455,174 @@ async function tracking(app) {
       </section>`;
   }
 }
+async function employeeOrders(app) {
+  app.innerHTML = `
+    <section class="content narrow">
+      <p>Loading customer orders...</p>
+    </section>`;
 
-page(user && token ? "menu" : "login");
+  try {
+    const orders = await api("/employee/orders");
+
+    app.innerHTML = `
+      <section class="content narrow">
+        <div class="heading">
+          <div>
+            <small>EMPLOYEE DASHBOARD</small>
+            <h1>Customer Orders</h1>
+          </div>
+        </div>
+
+        ${orders.length ? orders.map(order => `
+          <div class="card">
+            <div class="row">
+              <span>Order #${order.order_id}</span>
+              <b>${escapeHtml(order.status)}</b>
+            </div>
+
+            <p>Customer: <b>${escapeHtml(order.customer_name)}</b></p>
+            <p>Total: <b>${money(order.total_amount)}</b></p>
+
+            <div class="actions">
+              <button class="secondary"
+                onclick="updateOrderStatus(${order.order_id}, 'Preparing')">
+                Preparing
+              </button>
+
+              <button class="secondary"
+                onclick="updateOrderStatus(${order.order_id}, 'Ready')">
+                Ready
+              </button>
+
+              <button class="primary"
+                onclick="updateOrderStatus(${order.order_id}, 'Completed')">
+                Completed
+              </button>
+            </div>
+          </div>
+        `).join("") : `
+          <div class="empty">
+            <h2>No customer orders</h2>
+            <p>New orders will appear here.</p>
+          </div>
+        `}
+      </section>`;
+  } catch (error) {
+    if (error.status === 401) {
+      logout();
+      return;
+    }
+
+    app.innerHTML = `
+      <section class="content narrow">
+        <p>${escapeHtml(error.message)}</p>
+      </section>`;
+  }
+}
+
+async function updateOrderStatus(orderId, status) {
+  try {
+    await api(`/employee/orders/${orderId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status })
+    });
+
+    page("employeeOrders");
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+async function salesReport(app) {
+  app.innerHTML = `
+    <section class="content narrow">
+      <p>Loading sales report...</p>
+    </section>`;
+
+  try {
+    const report = await api("/reports/sales");
+
+    app.innerHTML = `
+      <section class="content narrow">
+        <div class="heading">
+          <div>
+            <small>MANAGER DASHBOARD</small>
+            <h1>Sales Reports</h1>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Sales Summary</h2>
+
+          <div class="row">
+            <span>Total Orders</span>
+            <b>${report.summary.total_orders}</b>
+          </div>
+
+          <div class="row">
+            <span>Total Sales</span>
+            <b>${money(report.summary.total_sales)}</b>
+          </div>
+
+          <div class="row">
+            <span>Average Order</span>
+            <b>${money(report.summary.average_order)}</b>
+          </div>
+        </div>
+
+        <div class="heading">
+          <div>
+            <small>COMPLETED ORDERS</small>
+            <h2>Order Details</h2>
+          </div>
+        </div>
+
+        ${report.orders.length ? report.orders.map(order => `
+          <div class="card">
+            <div class="row">
+              <span>Order #${order.order_id}</span>
+              <b>${escapeHtml(order.status)}</b>
+            </div>
+
+            <p>Customer: <b>${escapeHtml(order.customer_name)}</b></p>
+            <p>Total: <b>${money(order.total_amount)}</b></p>
+          </div>
+        `).join("") : `
+          <div class="empty">
+            <h2>No completed orders</h2>
+            <p>Completed orders will appear in the sales report.</p>
+          </div>
+        `}
+      </section>`;
+  } catch (error) {
+    if (error.status === 401) {
+      logout();
+      return;
+    }
+
+    app.innerHTML = `
+      <section class="content narrow">
+        <p>${escapeHtml(error.message)}</p>
+      </section>`;
+  }
+}
+function goHome() {
+  if (user?.role === "manager") {
+    page("salesReport");
+  } else if (user?.role === "employee") {
+    page("employeeOrders");
+  } else {
+    page("menu");
+  }
+}
+if (user && token) {
+  if (user.role === "manager") {
+    page("salesReport");
+  } else if (user.role === "employee") {
+    page("employeeOrders");
+  } else {
+    page("menu");
+  }
+} else {
+  page("login");
+}
