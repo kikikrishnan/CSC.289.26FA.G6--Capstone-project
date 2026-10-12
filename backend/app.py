@@ -54,6 +54,7 @@ def auth_response(user):
             "id": user["user_id"],
             "name": user["name"],
             "email": user["email"],
+            "role": user.get("role", "customer"),
         },
     })
 
@@ -62,6 +63,41 @@ def auth_response(user):
 def health_check():
     return jsonify({"status": "ok", "service": "slicesync-backend"})
 
+@app.post("/api/employee/register")
+def employee_register():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+
+    if not name or not email or len(password) < 6:
+        return error("Enter a name, valid email, and password of at least 6 characters.", 400)
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            INSERT INTO users (name, email, password_hash, role)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (name, email, generate_password_hash(password), "employee"),
+        )
+        connection.commit()
+        user = {
+            "user_id": cursor.lastrowid,
+            "name": name,
+            "email": email,
+            "role": "employee",
+        }
+    except IntegrityError:
+        connection.rollback()
+        return error("An account with that email already exists.", 409)
+    finally:
+        cursor.close()
+        connection.close()
+
+    return auth_response(user), 201
 
 @app.post("/api/register")
 def register():
@@ -109,7 +145,7 @@ def login():
     cursor = connection.cursor(dictionary=True)
     try:
         cursor.execute(
-            "SELECT user_id, name, email, password_hash FROM users WHERE email = %s",
+            "SELECT user_id, name, email, password_hash, role FROM users WHERE email = %s",
             (email,),
         )
         user = cursor.fetchone()
@@ -157,8 +193,120 @@ def get_pizzas():
         for item in grouped.values()
     ])
 
+@app.get("/api/employee/orders")
+@require_auth
+def get_employee_order_list():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT order_id, status, total_amount, order_date
+            FROM orders
+            ORDER BY order_date DESC
+            """
+        )
+        orders = cursor.fetchall()
+    finally:
+        cursor.close()
+        connection.close()
 
-@app.post("/api/orders")
+    return jsonify([
+        {
+            "order_id": order["order_id"],
+            "status": order["status"],
+            "total_amount": float(order["total_amount"]),
+            "order_date": order["order_date"].isoformat() if order["order_date"] else None,
+        }
+        for order in orders
+    ])
+
+@app.put("/api/orders/<int:order_id>/status")
+@require_auth
+def update_order_status(order_id):
+    data = request.get_json(silent=True) or {}
+    new_status = str(data.get("status", "")).strip()
+
+    if new_status not in ["Placed", "Preparing", "Out for Delivery", "Delivered", "Cancelled"]:
+        return error("Invalid status value.", 400)
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "SELECT order_id FROM orders WHERE order_id = %s",
+            (order_id,),
+        )
+        order = cursor.fetchone()
+
+        if not order:
+            return error("Order not found.", 404)
+
+        cursor.execute(
+            "UPDATE orders SET status = %s WHERE order_id = %s",
+            (new_status, order_id),
+        )
+        connection.commit()
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify({"message": f"Order {order_id} status updated to {new_status}."})
+
+@app.post("/api/employee/login")
+def employee_login():
+    data = request.get_json(silent=True) or {}
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "SELECT user_id, name, email, password_hash, role FROM users WHERE email = %s",
+            (email,),
+        )
+        user = cursor.fetchone()
+    finally:
+        cursor.close()
+        connection.close()
+
+    if not user or user["role"] != "employee" or not check_password_hash(user["password_hash"], password):
+        return error("Email or password is incorrect.", 401)
+
+    return auth_response(user)
+
+@app.get("/api/customer/orders")
+@require_auth
+def get_order_list():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT order_id, status, total_amount, order_date
+            FROM orders
+            WHERE user_id = %s
+            ORDER BY order_date DESC
+            """,
+            (g.user_id,),
+        )
+        orders = cursor.fetchall()
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify([
+        {
+            "order_id": order["order_id"],
+            "status": order["status"],
+            "total_amount": float(order["total_amount"]),
+            "order_date": order["order_date"].isoformat() if order["order_date"] else None,
+        }
+        for order in orders
+    ])
+
+@app.post("/api/orders/create")
 @require_auth
 def create_order():
     data = request.get_json(silent=True) or {}
