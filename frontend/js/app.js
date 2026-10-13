@@ -469,8 +469,7 @@ async function currentorders(app) {
             <div class="row"><span>Customer</span><b>${escapeHtml(currentOrder.customer_name)}</b></div>
             <div class="row"><span>Status</span><b>${escapeHtml(currentOrder.status)}</b></div>
             <div class="row"><span>Order Date</span><b>${new Date(currentOrder.order_date).toLocaleDateString()}</b></div>
-            <div class="row"><span>Delivery Date</span><b>${new Date(currentOrder.delivery_date).toLocaleDateString()}</b></div>
-            <div class="row"><span>Total</span><b>${money(currentOrder.total)}</b></div>
+            <div class="row"><span>Total</span><b>${money(currentOrder.total_amount)}</b></div>
             <button class="primary" onclick="updateOrderStatus(${currentOrder.order_id})">Update Status</button>
           </div>`).join("")}
       </section>`;
@@ -520,7 +519,9 @@ async function tracking(app) {
   app.innerHTML = `<section class="content narrow"><p>Loading order...</p></section>`;
 
   try {
-    const sortedOrders = [...orders].sort((a, b) => b.order_date - a.order_date);
+    const sortedOrders = [...orders].sort(
+      (a, b) => Date.parse(b.order_date) - Date.parse(a.order_date)
+    );
     const currentOrders = await Promise.all(
       sortedOrders.map(summary => api(`/orders/${summary.order_id}`))
     );
@@ -535,7 +536,10 @@ async function tracking(app) {
         ${currentOrders.map(currentOrder => {
           const currentStep = statuses.indexOf(currentOrder.status);
           return `<div class="card">
-            <div class="row"><span>Order</span><b>${currentOrder.order_date}</b></div>
+            <div class="row"><span>Order Date</span><b>${new Date(currentOrder.order_date).toLocaleString(undefined, {
+              dateStyle: "medium",
+              timeStyle: "short"
+            })}</b></div>
             <div class="steps">
               ${statuses.map((status, index) => `
                 <div class="${index <= currentStep ? "active" : ""}">

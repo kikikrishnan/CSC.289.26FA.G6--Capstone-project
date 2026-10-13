@@ -201,8 +201,10 @@ def get_employee_order_list():
     try:
         cursor.execute(
             """
-            SELECT order_id, status, total_amount, order_date
+            SELECT orders.order_id, users.name AS customer_name,
+                   orders.status, orders.total_amount, orders.order_date
             FROM orders
+            JOIN users ON users.user_id = orders.user_id
             ORDER BY order_date DESC
             """
         )
@@ -214,6 +216,7 @@ def get_employee_order_list():
     return jsonify([
         {
             "order_id": order["order_id"],
+            "customer_name": order["customer_name"],
             "status": order["status"],
             "total_amount": float(order["total_amount"]),
             "order_date": order["order_date"].isoformat() if order["order_date"] else None,
@@ -227,7 +230,15 @@ def update_order_status(order_id):
     data = request.get_json(silent=True) or {}
     new_status = str(data.get("status", "")).strip()
 
-    if new_status not in ["Placed", "Preparing", "Out for Delivery", "Delivered", "Cancelled"]:
+    if new_status not in [
+        "Placed",
+        "Preparing",
+        "Ready",
+        "Completed",
+        "Out for Delivery",
+        "Delivered",
+        "Cancelled",
+    ]:
         return error("Invalid status value.", 400)
 
     connection = get_db_connection()
