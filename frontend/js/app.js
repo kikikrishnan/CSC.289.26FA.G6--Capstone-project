@@ -60,15 +60,25 @@ async function api(path, options = {}) {
 }
 
 function nav() {
-  document.querySelector("#nav").innerHTML = user
-    ? `<button onclick="page('menu')">Menu</button>
-       <button onclick="page('tracking')">Track Order</button>
-       <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
-       ${user.role === "manager"
-         ? `<button onclick="page('salesReport')">Sales Reports</button>`
-         : ""}
-       <button onclick="logout()">Log out</button>`
-    : "";
+  if (!user) {
+    document.querySelector("#nav").innerHTML = "";
+    return;
+  }
+
+  if (user.role === "manager") {
+    document.querySelector("#nav").innerHTML = `
+      <button onclick="page('salesReport')">Sales Reports</button>
+      <button onclick="logout()">Log out</button>
+    `;
+    return;
+  }
+
+  document.querySelector("#nav").innerHTML = `
+    <button onclick="page('menu')">Menu</button>
+    <button onclick="page('tracking')">Track Order</button>
+    <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
+    <button onclick="logout()">Log out</button>
+  `;
 }
 
 function page(name) {
@@ -108,6 +118,7 @@ function login(app) {
 
 async function doLogin(event) {
   event.preventDefault();
+
   try {
     const result = await api("/login", {
       method: "POST",
@@ -116,10 +127,17 @@ async function doLogin(event) {
         password: document.querySelector("#password").value
       })
     });
+
     token = result.token;
     user = result.user;
     save();
-    page("menu");
+
+    if (user.role === "manager") {
+      page("salesReport");
+    } else {
+      page("menu");
+    }
+
   } catch (error) {
     alert(error.message);
   }
@@ -525,4 +543,8 @@ async function salesReport(app) {
   }
 }
 
-page(user && token ? "menu" : "login");
+page(
+  user && token
+    ? (user.role === "manager" ? "salesReport" : "menu")
+    : "login"
+);
