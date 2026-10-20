@@ -1,5 +1,6 @@
 import os
 from collections import defaultdict
+from decimal import ROUND_HALF_UP, Decimal
 from functools import wraps
 
 from flask import Flask, g, jsonify, request
@@ -23,14 +24,20 @@ def error(message, status):
     return jsonify({"error": message}), status
 
 
+def money(value):
+    return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def require_auth(handler):
     @wraps(handler)
     def wrapped(*args, **kwargs):
         authorization = request.headers.get("Authorization", "")
+
         if not authorization.startswith("Bearer "):
             return error("Authentication required.", 401)
 
         token = authorization.removeprefix("Bearer ").strip()
+
         try:
             payload = token_signer.loads(token, max_age=86400)
         except (BadSignature, SignatureExpired):
@@ -38,6 +45,7 @@ def require_auth(handler):
 
         g.user_id = payload.get("user_id")
         g.role = payload.get("role")
+
         if not g.user_id:
             return error("Invalid session.", 401)
 
@@ -68,6 +76,7 @@ def auth_response(user):
             "role": user.get("role", "customer"),
         }
     )
+
     return jsonify(
         {
             "token": token,
@@ -89,17 +98,19 @@ def health_check():
 @app.post("/api/register")
 def register():
     data = request.get_json(silent=True) or {}
+
     name = str(data.get("name", "")).strip()
     email = str(data.get("email", "")).strip().lower()
     password = str(data.get("password", ""))
 
-    if not name or not email or len(password) < 6:
+    if not name or "@" not in email or len(password) < 6:
         return error(
             "Enter a name, valid email, and password of at least 6 characters.", 400
         )
 
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
+
     try:
         cursor.execute(
             """
@@ -108,15 +119,20 @@ def register():
             """,
             (name, email, generate_password_hash(password), "customer"),
         )
+
         connection.commit()
+
         user = {
             "user_id": cursor.lastrowid,
             "name": name,
             "email": email,
+            "role": "customer",
         }
+
     except IntegrityError:
         connection.rollback()
         return error("An account with that email already exists.", 409)
+
     finally:
         cursor.close()
         connection.close()
@@ -127,18 +143,25 @@ def register():
 @app.post("/api/login")
 def login():
     data = request.get_json(silent=True) or {}
+
     email = str(data.get("email", "")).strip().lower()
     password = str(data.get("password", ""))
 
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
+
     try:
         cursor.execute(
-            "SELECT user_id, name, email, password_hash, role FROM users WHERE email = %s",
+            """
+            SELECT user_id, name, email, password_hash, role
+            FROM users
+            WHERE email = %s
+            """,
             (email,),
         )
 
         user = cursor.fetchone()
+
     finally:
         cursor.close()
         connection.close()
@@ -154,6 +177,7 @@ def login():
 def get_pizzas():
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
+
     try:
         cursor.execute(
             """
@@ -162,16 +186,21 @@ def get_pizzas():
             ORDER BY name, price
             """
         )
+
         rows = cursor.fetchall()
+
     finally:
         cursor.close()
         connection.close()
 
     grouped = defaultdict(lambda: {"sizes": []})
+
     for row in rows:
         pizza = grouped[row["name"]]
+
         pizza["name"] = row["name"]
         pizza["description"] = row["description"] or ""
+
         pizza["sizes"].append(
             {
                 "id": row["pizza_id"],
@@ -182,6 +211,44 @@ def get_pizzas():
 
     return jsonify(
         [{"id": item["sizes"][0]["id"], **item} for item in grouped.values()]
+    )
+
+
+@app.get("/api/pizza-styles")
+@require_auth
+def get_pizza_styles():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    try:
+        cursor.execute(
+            """
+            SELECT
+                style_id,
+                style_name,
+                description,
+                extra_price
+            FROM pizza_styles
+            ORDER BY style_id
+            """
+        )
+
+        styles = cursor.fetchall()
+
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify(
+        [
+            {
+                "id": style["style_id"],
+                "name": style["style_name"],
+                "description": style["description"] or "",
+                "extra_price": float(style["extra_price"]),
+            }
+            for style in styles
+        ]
     )
 
 
@@ -199,56 +266,97 @@ def create_order():
 
     try:
         order_items = []
-        subtotal = 0
+        subtotal = Decimal("0.00")
 
         for item in items:
+            if not isinstance(item, dict):
+                return error("Invalid order item.", 400)
+
             try:
                 pizza_id = int(item.get("pizza_id"))
                 quantity = int(item.get("quantity"))
-            except (TypeError, ValueError, AttributeError):
-                return error("Each order item needs a pizza and quantity.", 400)
+                style_id = int(item.get("style_id"))
+            except (TypeError, ValueError):
+                return error("Each order item needs a pizza, quantity, and style.", 400)
 
             if quantity < 1 or quantity > 50:
                 return error("Quantity must be between 1 and 50.", 400)
 
             cursor.execute(
-                "SELECT pizza_id, price FROM pizzas WHERE pizza_id = %s",
+                """
+                SELECT pizza_id, price
+                FROM pizzas
+                WHERE pizza_id = %s
+                """,
                 (pizza_id,),
             )
+
             pizza = cursor.fetchone()
+
             if not pizza:
                 return error("A selected pizza is no longer available.", 400)
 
-            price = float(pizza["price"])
-            subtotal += price * quantity
-            order_items.append((pizza_id, quantity, price))
+            cursor.execute(
+                """
+                SELECT style_id, style_name, extra_price
+                FROM pizza_styles
+                WHERE style_id = %s
+                """,
+                (style_id,),
+            )
 
-        subtotal = round(subtotal, 2)
-        tax = round(subtotal * 0.07, 2)
-        total = round(subtotal + tax, 2)
+            style = cursor.fetchone()
+
+            if not style:
+                return error("The selected pizza style is not available.", 400)
+
+            base_price = money(pizza["price"])
+            style_price = money(style["extra_price"])
+            unit_price = base_price + style_price
+
+            subtotal += unit_price * quantity
+
+            order_items.append((pizza_id, style_id, quantity, unit_price))
+
+        subtotal = money(subtotal)
+        tax = money(subtotal * Decimal("0.07"))
+        total = subtotal + tax
 
         cursor.execute(
             """
-            INSERT INTO orders (user_id, status, total_amount)
+            INSERT INTO orders (
+                user_id,
+                status,
+                total_amount
+            )
             VALUES (%s, %s, %s)
             """,
             (g.user_id, "Placed", total),
         )
+
         order_id = cursor.lastrowid
 
-        for pizza_id, quantity, price in order_items:
+        for pizza_id, style_id, quantity, unit_price in order_items:
             cursor.execute(
                 """
-                INSERT INTO order_items (order_id, pizza_id, quantity, item_price)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO order_items (
+                    order_id,
+                    pizza_id,
+                    style_id,
+                    quantity,
+                    item_price
+                )
+                VALUES (%s, %s, %s, %s, %s)
                 """,
-                (order_id, pizza_id, quantity, price),
+                (order_id, pizza_id, style_id, quantity, unit_price),
             )
 
         connection.commit()
+
     except Exception:
         connection.rollback()
         raise
+
     finally:
         cursor.close()
         connection.close()
@@ -256,9 +364,9 @@ def create_order():
     return jsonify(
         {
             "order_id": order_id,
-            "subtotal": subtotal,
-            "tax": tax,
-            "total_amount": total,
+            "subtotal": float(subtotal),
+            "tax": float(tax),
+            "total_amount": float(total),
             "status": "Placed",
         }
     ), 201
@@ -269,15 +377,22 @@ def create_order():
 def get_order(order_id):
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
+
     try:
         cursor.execute(
             """
-            SELECT order_id, status, total_amount, order_date
+            SELECT
+                order_id,
+                status,
+                total_amount,
+                order_date
             FROM orders
-            WHERE order_id = %s AND user_id = %s
+            WHERE order_id = %s
+              AND user_id = %s
             """,
             (order_id, g.user_id),
         )
+
         order = cursor.fetchone()
 
         if not order:
@@ -285,15 +400,24 @@ def get_order(order_id):
 
         cursor.execute(
             """
-            SELECT pizzas.name, pizzas.size, order_items.quantity,
-                   order_items.item_price
+            SELECT
+                pizzas.name,
+                pizzas.size,
+                pizza_styles.style_name,
+                order_items.quantity,
+                order_items.item_price
             FROM order_items
-            JOIN pizzas ON pizzas.pizza_id = order_items.pizza_id
+            JOIN pizzas
+                ON pizzas.pizza_id = order_items.pizza_id
+            LEFT JOIN pizza_styles
+                ON pizza_styles.style_id = order_items.style_id
             WHERE order_items.order_id = %s
             """,
             (order_id,),
         )
+
         items = cursor.fetchall()
+
     finally:
         cursor.close()
         connection.close()
@@ -303,13 +427,14 @@ def get_order(order_id):
             "order_id": order["order_id"],
             "status": order["status"],
             "total_amount": float(order["total_amount"]),
-            "order_date": order["order_date"].isoformat()
-            if order["order_date"]
-            else None,
+            "order_date": (
+                order["order_date"].isoformat() if order["order_date"] else None
+            ),
             "items": [
                 {
                     "name": item["name"],
                     "size": item["size"],
+                    "style": item["style_name"],
                     "quantity": item["quantity"],
                     "item_price": float(item["item_price"]),
                 }
@@ -335,11 +460,14 @@ def employee_get_orders():
                 orders.total_amount,
                 orders.order_date
             FROM orders
-            JOIN users ON users.user_id = orders.user_id
+            JOIN users
+                ON users.user_id = orders.user_id
             ORDER BY orders.order_date DESC
             """
         )
+
         orders = cursor.fetchall()
+
     finally:
         cursor.close()
         connection.close()
@@ -369,19 +497,21 @@ def employee_update_order_status(order_id):
     allowed_statuses = {"Preparing", "Ready", "Completed"}
 
     if status not in allowed_statuses:
-        return error(
-            "Status must be Preparing, Ready, or Completed.",
-            400,
-        )
+        return error("Status must be Preparing, Ready, or Completed.", 400)
 
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
 
     try:
         cursor.execute(
-            "SELECT order_id FROM orders WHERE order_id = %s",
+            """
+            SELECT order_id
+            FROM orders
+            WHERE order_id = %s
+            """,
             (order_id,),
         )
+
         order = cursor.fetchone()
 
         if not order:
@@ -395,7 +525,9 @@ def employee_update_order_status(order_id):
             """,
             (status, order_id),
         )
+
         connection.commit()
+
     finally:
         cursor.close()
         connection.close()
@@ -426,6 +558,7 @@ def sales_report():
             WHERE status = 'Completed'
             """
         )
+
         summary = cursor.fetchone()
 
         cursor.execute(
@@ -437,12 +570,15 @@ def sales_report():
                 orders.status,
                 orders.order_date
             FROM orders
-            JOIN users ON users.user_id = orders.user_id
+            JOIN users
+                ON users.user_id = orders.user_id
             WHERE orders.status = 'Completed'
             ORDER BY orders.order_date DESC
             """
         )
+
         completed_orders = cursor.fetchall()
+
     finally:
         cursor.close()
         connection.close()

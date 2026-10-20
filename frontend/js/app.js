@@ -1,3 +1,4 @@
+
 const API_BASE = "http://localhost:5000/api";
 
 function readStored(key, fallback) {
@@ -15,6 +16,9 @@ let order = readStored("order", null);
 let pizzas = [];
 let selectedPizza = null;
 let selectedSize = null;
+let pizzaStyles = [];
+let selectedStyle = null;
+let selectedQuantity = 1;
 
 const money = amount => "$" + Number(amount).toFixed(2);
 
@@ -97,8 +101,6 @@ function page(name) {
     employeeOrders,
     salesReport
   };
-document.querySelector("#app")
-
   const app = document.querySelector("#app");
   pages[name](app);
 }
@@ -147,6 +149,7 @@ async function doLogin(event) {
     alert(error.message);
   }
 }
+
 function register(app) {
   app.innerHTML = `
     <section class="auth"><div class="card">
@@ -198,7 +201,13 @@ async function menu(app) {
   app.innerHTML = `<section class="content"><p>Loading menu...</p></section>`;
 
   try {
-    pizzas = await api("/pizzas");
+    [pizzas, pizzaStyles] = await Promise.all([
+      api("/pizzas"),
+      api("/pizza-styles")
+    ]);
+    if (!pizzaStyles.length) {
+      throw new Error("No pizza styles are configured in the database.");
+    }
   } catch (error) {
     if (error.status === 401) {
       logout();
@@ -236,7 +245,7 @@ async function menu(app) {
                 <b>From ${money(Math.min(...pizza.sizes.map(size => size.price)))}</b>
               </div>
               <p>${escapeHtml(pizza.description)}</p>
-              <button class="primary full" onclick="customize(${pizza.id})">Choose size</button>
+              <button class="primary full" onclick="customize(${pizza.id})">Customize pizza</button>
             </div>
           </article>`).join("")}
       </div>
@@ -245,8 +254,18 @@ async function menu(app) {
 
 function customize(pizzaId) {
   selectedPizza = pizzas.find(pizza => pizza.id === pizzaId);
+  if (!selectedPizza || !selectedPizza.sizes.length || !pizzaStyles.length) {
+    alert("This pizza is currently unavailable.");
+    return;
+  }
   selectedSize = selectedPizza.sizes[0];
+  selectedStyle = pizzaStyles[0];
+  selectedQuantity = 1;
   showCustomizeModal();
+}
+
+function customizationUnitPrice() {
+  return Number(selectedSize.price) + Number(selectedStyle.extra_price);
 }
 
 function showCustomizeModal() {
@@ -256,22 +275,44 @@ function showCustomizeModal() {
   modal.id = "modal";
   modal.className = "backdrop";
   modal.innerHTML = `
-    <div class="modal">
-      <button class="close" onclick="closeModal()">×</button>
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Customize pizza">
+      <button class="close" onclick="closeModal()" aria-label="Close">×</button>
       <div class="modalPizza">🍕</div>
-      <small>CHOOSE YOUR SIZE</small>
+      <small>MAKE IT YOURS</small>
       <h2>${escapeHtml(selectedPizza.name)}</h2>
       <p>${escapeHtml(selectedPizza.description)}</p>
+
+      <h3>1. Choose your crust</h3>
+      <div class="choices">
+        ${pizzaStyles.map(style => `
+          <button type="button" class="${style.id === selectedStyle.id ? "selected" : ""}"
+            onclick="selectStyle(${style.id})">
+            ${escapeHtml(style.name)}
+            <small>${escapeHtml(style.description)}</small>
+            <small>${Number(style.extra_price) ? "+" + money(style.extra_price) : "Included"}</small>
+          </button>`).join("")}
+      </div>
+
+      <h3>2. Choose your size</h3>
       <div class="choices">
         ${selectedPizza.sizes.map(size => `
-          <button class="${size.id === selectedSize.id ? "selected" : ""}"
+          <button type="button" class="${size.id === selectedSize.id ? "selected" : ""}"
             onclick="selectSize(${size.id})">
             ${escapeHtml(size.size)}
             <small>${money(size.price)}</small>
           </button>`).join("")}
       </div>
+
+      <h3>3. Quantity</h3>
+      <div class="choices">
+        <button type="button" onclick="changeQuantity(-1)" aria-label="Decrease quantity">−</button>
+        <button type="button" disabled>${selectedQuantity}</button>
+        <button type="button" onclick="changeQuantity(1)" aria-label="Increase quantity">+</button>
+      </div>
+
       <div class="modalFoot">
-        <button class="primary" onclick="addToCart()">Add to Cart · ${money(selectedSize.price)}</button>
+        <strong>Total: ${money(customizationUnitPrice() * selectedQuantity)}</strong>
+        <button class="primary" onclick="addToCart()">Add to Cart</button>
       </div>
     </div>`;
   document.body.appendChild(modal);
@@ -282,18 +323,31 @@ function selectSize(sizeId) {
   showCustomizeModal();
 }
 
+function selectStyle(styleId) {
+  selectedStyle = pizzaStyles.find(style => style.id === styleId);
+  showCustomizeModal();
+}
+
+function changeQuantity(change) {
+  selectedQuantity = Math.max(1, Math.min(50, selectedQuantity + change));
+  showCustomizeModal();
+}
+
 function closeModal() {
   document.querySelector("#modal")?.remove();
 }
 
 function addToCart() {
+  if (!selectedPizza || !selectedSize || !selectedStyle) return;
   cart.push({
-    id: Date.now(),
+    id: Date.now() + Math.random(),
     pizza_id: selectedSize.id,
+    style_id: selectedStyle.id,
+    style: selectedStyle.name,
     name: selectedPizza.name,
     size: selectedSize.size,
-    price: selectedSize.price,
-    quantity: 1
+    price: customizationUnitPrice(),
+    quantity: selectedQuantity
   });
   save();
   closeModal();
@@ -318,6 +372,7 @@ function cartPage(app) {
   }
 
   const tax = subtotal() * 0.07;
+  const hasLegacyItems = cart.some(item => !item.style_id);
   app.innerHTML = `
     <section class="content narrow">
       <div class="heading"><small>YOUR ORDER</small><h1>Shopping Cart</h1></div>
@@ -326,7 +381,7 @@ function cartPage(app) {
           <div class="cart">
             <div class="icon">🍕</div>
             <div><h3>${escapeHtml(item.name)}</h3>
-              <p>${escapeHtml(item.size)} · Qty: ${item.quantity}</p>
+              <p>${escapeHtml(item.size)} · ${escapeHtml(item.style || "Style not selected")} · Qty: ${item.quantity}</p>
             </div>
             <b>${money(item.price * item.quantity)}</b>
             <button class="link" onclick="removeItem(${item.id})">Remove</button>
@@ -336,7 +391,8 @@ function cartPage(app) {
         <div>Subtotal <b>${money(subtotal())}</b></div>
         <div>Tax <b>${money(tax)}</b></div>
         <h3>Total <b>${money(subtotal() + tax)}</b></h3>
-        <button class="primary full" onclick="page('checkout')">Continue to Checkout</button>
+        ${hasLegacyItems ? `<p>Some items were added before pizza styles were available. Remove and re-add those pizzas.</p>` : ""}
+        <button class="primary full" ${hasLegacyItems ? "disabled" : ""} onclick="page('checkout')">Continue to Checkout</button>
       </div>
     </section>`;
 }
@@ -348,6 +404,10 @@ function removeItem(itemId) {
 }
 
 function checkout(app) {
+  if (!cart.length || cart.some(item => !item.style_id)) {
+    page("cart");
+    return;
+  }
   app.innerHTML = `
     <section class="content narrow">
       <div class="heading"><small>CHECKOUT</small><h1>Place Your Order</h1></div>
@@ -366,12 +426,18 @@ function checkout(app) {
 }
 
 async function placeOrder() {
+  if (!cart.length || cart.some(item => !item.style_id)) {
+    alert("Please re-add pizzas that do not have a selected crust style.");
+    page("cart");
+    return;
+  }
   try {
     order = await api("/orders", {
       method: "POST",
       body: JSON.stringify({
         items: cart.map(item => ({
           pizza_id: item.pizza_id,
+          style_id: item.style_id,
           quantity: item.quantity
         }))
       })
@@ -438,7 +504,7 @@ async function tracking(app) {
           </div>
           <p class="center">Current status: <b>${escapeHtml(currentOrder.status)}</b></p>
           <p>${currentOrder.items.map(item =>
-            `${escapeHtml(item.quantity)} × ${escapeHtml(item.size)} ${escapeHtml(item.name)}`
+            `${escapeHtml(item.quantity)} × ${escapeHtml(item.size)} ${escapeHtml(item.name)}${item.style ? " · " + escapeHtml(item.style) : ""}`
           ).join("<br>")}</p>
           <button class="secondary" onclick="page('menu')">Order More Pizza</button>
         </div>
@@ -455,6 +521,7 @@ async function tracking(app) {
       </section>`;
   }
 }
+
 async function employeeOrders(app) {
   app.innerHTML = `
     <section class="content narrow">
@@ -606,6 +673,7 @@ async function salesReport(app) {
       </section>`;
   }
 }
+
 function goHome() {
   if (user?.role === "manager") {
     page("salesReport");
@@ -615,6 +683,7 @@ function goHome() {
     page("menu");
   }
 }
+
 if (user && token) {
   if (user.role === "manager") {
     page("salesReport");
