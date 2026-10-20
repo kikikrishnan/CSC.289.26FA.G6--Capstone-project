@@ -70,10 +70,10 @@ function nav() {
   }
 
   if (user.role === "manager") {
-    document.querySelector("#nav").innerHTML = `
-      <button onclick="page('employeeOrders')">Customer Orders</button>
-      <button onclick="page('salesReport')">Sales Reports</button>
-      <button onclick="logout()">Log out</button>`;
+  document.querySelector("#nav").innerHTML = `
+    <button onclick="page('employeeOrders')">Customer Orders</button>
+    <button onclick="logout()">Log out</button>`;
+
   } else if (user.role === "employee") {
     document.querySelector("#nav").innerHTML = `
       <button onclick="page('employeeOrders')">Customer Orders</button>
@@ -99,7 +99,6 @@ function page(name) {
     confirmation,
     tracking,
     employeeOrders,
-    salesReport
   };
   const app = document.querySelector("#app");
   pages[name](app);
@@ -137,13 +136,11 @@ async function doLogin(event) {
     user = result.user;
     save();
 
-    if (user.role === "manager") {
-      page("salesReport");
-    } else if (user.role === "employee") {
-      page("employeeOrders");
-    } else {
-      page("menu");
-    }
+    if (user.role === "manager" || user.role === "employee") {
+  page("employeeOrders");
+} else {
+  page("menu");
+}
 
   } catch (error) {
     alert(error.message);
@@ -600,84 +597,9 @@ async function updateOrderStatus(orderId, status) {
   }
 }
 
-async function salesReport(app) {
-  app.innerHTML = `
-    <section class="content narrow">
-      <p>Loading sales report...</p>
-    </section>`;
-
-  try {
-    const report = await api("/reports/sales");
-
-    app.innerHTML = `
-      <section class="content narrow">
-        <div class="heading">
-          <div>
-            <small>MANAGER DASHBOARD</small>
-            <h1>Sales Reports</h1>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Sales Summary</h2>
-
-          <div class="row">
-            <span>Total Orders</span>
-            <b>${report.summary.total_orders}</b>
-          </div>
-
-          <div class="row">
-            <span>Total Sales</span>
-            <b>${money(report.summary.total_sales)}</b>
-          </div>
-
-          <div class="row">
-            <span>Average Order</span>
-            <b>${money(report.summary.average_order)}</b>
-          </div>
-        </div>
-
-        <div class="heading">
-          <div>
-            <small>COMPLETED ORDERS</small>
-            <h2>Order Details</h2>
-          </div>
-        </div>
-
-        ${report.orders.length ? report.orders.map(order => `
-          <div class="card">
-            <div class="row">
-              <span>Order #${order.order_id}</span>
-              <b>${escapeHtml(order.status)}</b>
-            </div>
-
-            <p>Customer: <b>${escapeHtml(order.customer_name)}</b></p>
-            <p>Total: <b>${money(order.total_amount)}</b></p>
-          </div>
-        `).join("") : `
-          <div class="empty">
-            <h2>No completed orders</h2>
-            <p>Completed orders will appear in the sales report.</p>
-          </div>
-        `}
-      </section>`;
-  } catch (error) {
-    if (error.status === 401) {
-      logout();
-      return;
-    }
-
-    app.innerHTML = `
-      <section class="content narrow">
-        <p>${escapeHtml(error.message)}</p>
-      </section>`;
-  }
-}
 
 function goHome() {
-  if (user?.role === "manager") {
-    page("salesReport");
-  } else if (user?.role === "employee") {
+  if (user?.role === "manager" || user?.role === "employee") {
     page("employeeOrders");
   } else {
     page("menu");
@@ -685,9 +607,7 @@ function goHome() {
 }
 
 if (user && token) {
-  if (user.role === "manager") {
-    page("salesReport");
-  } else if (user.role === "employee") {
+  if (user.role === "manager" || user.role === "employee") {
     page("employeeOrders");
   } else {
     page("menu");
