@@ -516,8 +516,7 @@ async function currentorders(app) {
             <div class="row"><span>Customer</span><b>${escapeHtml(currentOrder.customer_name)}</b></div>
             <div class="row"><span>Status</span><b>${escapeHtml(currentOrder.status)}</b></div>
             <div class="row"><span>Order Date</span><b>${formatOrderDate(currentOrder.order_date)}</b></div>
-            <div class="row"><span>Delivery Date</span><b>${formatOrderDate(currentOrder.delivery_date)}</b></div>
-            <div class="row"><span>Total</span><b>${money(currentOrder.total)}</b></div>
+            <div class="row"><span>Total</span><b>${money(currentOrder.total_amount)}</b></div>
             <button class="primary" onclick="updateOrderStatus(${currentOrder.order_id})">Update Status</button>
           </div>`).join("")}
       </section>`;
