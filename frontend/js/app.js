@@ -64,14 +64,19 @@ async function api(path, options = {}) {
 }
 
 function nav() {
+  if (user && isManager(user)) {
+    document.querySelector("#nav").innerHTML = `
+      <button onclick="page('salesreport')">Sales Reports</button>
+      <button onclick="logout()">Log out</button>`;
+    return;
+  }
+
   document.querySelector("#nav").innerHTML = user
-    ? `${isManager(user)
-      ? `<button onclick="page('salesreport')">Sales Reports</button>`
-      : isEmployee(user)
-        ? `<button onclick="page('currentorders')">Current Orders</button>`
-        : `<button onclick="page('menu')">Menu</button>
-           <button onclick="page('tracking')">Track Order</button>
-           <button onclick="page('cart')">Cart <b>${cart.length}</b></button>`}
+    ? `${isEmployee(user)
+      ? `<button onclick="page('currentorders')">Current Orders</button>`
+      : `<button onclick="page('menu')">Menu</button>
+         <button onclick="page('tracking')">Track Order</button>
+         <button onclick="page('cart')">Cart <b>${cart.length}</b></button>`}
        <button onclick="logout()">Log out</button>`
     : "";
 }
