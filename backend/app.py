@@ -62,30 +62,57 @@ def require_role(*allowed_roles):
 
 
 def auth_response(user):
-    token = token_signer.dumps(
-        {
-            "user_id": user["user_id"],
+    token = token_signer.dumps({"user_id": user["user_id"]})
+    return jsonify({
+        "token": token,
+        "user": {
+            "id": user["user_id"],
+            "name": user["name"],
+            "email": user["email"],
             "role": user.get("role", "customer"),
-        }
-    )
-
-    return jsonify(
-        {
-            "token": token,
-            "user": {
-                "id": user["user_id"],
-                "name": user["name"],
-                "email": user["email"],
-                "role": user.get("role", "customer"),
-            },
-        }
-    )
+        },
+    })
 
 
 @app.get("/api/health")
 def health_check():
     return jsonify({"status": "ok", "service": "slicesync-backend"})
 
+@app.post("/api/employee/register")
+def employee_register():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+
+    if not name or not email or len(password) < 6:
+        return error("Enter a name, valid email, and password of at least 6 characters.", 400)
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            INSERT INTO users (name, email, password_hash, role)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (name, email, generate_password_hash(password), "employee"),
+        )
+        connection.commit()
+        user = {
+            "user_id": cursor.lastrowid,
+            "name": name,
+            "email": email,
+            "role": "employee",
+        }
+    except IntegrityError:
+        connection.rollback()
+        return error("An account with that email already exists.", 409)
+    finally:
+        cursor.close()
+        connection.close()
+
+    return auth_response(user), 201
 
 @app.post("/api/register")
 def register():
@@ -95,9 +122,7 @@ def register():
     password = str(data.get("password", ""))
 
     if not name or not email or len(password) < 6:
-        return error(
-            "Enter a name, valid email, and password of at least 6 characters.", 400
-        )
+        return error("Enter a name, valid email, and password of at least 6 characters.", 400)
 
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
@@ -128,25 +153,17 @@ def register():
 @app.post("/api/login")
 def login():
     data = request.get_json(silent=True) or {}
-
     email = str(data.get("email", "")).strip().lower()
     password = str(data.get("password", ""))
 
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
-
     try:
         cursor.execute(
-            """
-            SELECT user_id, name, email, password_hash, role
-            FROM users
-            WHERE email = %s
-            """,
+            "SELECT user_id, name, email, password_hash, role FROM users WHERE email = %s",
             (email,),
         )
-
         user = cursor.fetchone()
-
     finally:
         cursor.close()
         connection.close()
@@ -180,20 +197,131 @@ def get_pizzas():
         pizza = grouped[row["name"]]
         pizza["name"] = row["name"]
         pizza["description"] = row["description"] or ""
-        pizza["sizes"].append(
-            {
-                "id": row["pizza_id"],
-                "size": row["size"],
-                "price": float(row["price"]),
-            }
+        pizza["sizes"].append({
+            "id": row["pizza_id"],
+            "size": row["size"],
+            "price": float(row["price"]),
+        })
+
+    return jsonify([
+        {"id": item["sizes"][0]["id"], **item}
+        for item in grouped.values()
+    ])
+
+@app.get("/api/employee/orders")
+@require_auth
+def get_employee_order_list():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT order_id, status, total_amount, order_date
+            FROM orders
+            ORDER BY order_date DESC
+            """
         )
+        orders = cursor.fetchall()
+    finally:
+        cursor.close()
+        connection.close()
 
-    return jsonify(
-        [{"id": item["sizes"][0]["id"], **item} for item in grouped.values()]
-    )
+    return jsonify([
+        {
+            "order_id": order["order_id"],
+            "status": order["status"],
+            "total_amount": float(order["total_amount"]),
+            "order_date": order["order_date"].isoformat() if order["order_date"] else None,
+        }
+        for order in orders
+    ])
 
+@app.put("/api/orders/<int:order_id>/status")
+@require_auth
+def update_order_status(order_id):
+    data = request.get_json(silent=True) or {}
+    new_status = str(data.get("status", "")).strip()
 
-@app.post("/api/orders")
+    if new_status not in ["Placed", "Preparing", "Out for Delivery", "Delivered", "Cancelled"]:
+        return error("Invalid status value.", 400)
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "SELECT order_id FROM orders WHERE order_id = %s",
+            (order_id,),
+        )
+        order = cursor.fetchone()
+
+        if not order:
+            return error("Order not found.", 404)
+
+        cursor.execute(
+            "UPDATE orders SET status = %s WHERE order_id = %s",
+            (new_status, order_id),
+        )
+        connection.commit()
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify({"message": f"Order {order_id} status updated to {new_status}."})
+
+@app.post("/api/employee/login")
+def employee_login():
+    data = request.get_json(silent=True) or {}
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "SELECT user_id, name, email, password_hash, role FROM users WHERE email = %s",
+            (email,),
+        )
+        user = cursor.fetchone()
+    finally:
+        cursor.close()
+        connection.close()
+
+    if not user or user["role"] != "employee" or not check_password_hash(user["password_hash"], password):
+        return error("Email or password is incorrect.", 401)
+
+    return auth_response(user)
+
+@app.get("/api/customer/orders")
+@require_auth
+def get_order_list():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT order_id, status, total_amount, order_date
+            FROM orders
+            WHERE user_id = %s
+            ORDER BY order_date DESC
+            """,
+            (g.user_id,),
+        )
+        orders = cursor.fetchall()
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify([
+        {
+            "order_id": order["order_id"],
+            "status": order["status"],
+            "total_amount": float(order["total_amount"]),
+            "order_date": order["order_date"].isoformat() if order["order_date"] else None,
+        }
+        for order in orders
+    ])
+
+@app.post("/api/orders/create")
 @require_auth
 def create_order():
     data = request.get_json(silent=True) or {}
@@ -261,15 +389,13 @@ def create_order():
         cursor.close()
         connection.close()
 
-    return jsonify(
-        {
-            "order_id": order_id,
-            "subtotal": subtotal,
-            "tax": tax,
-            "total_amount": total,
-            "status": "Placed",
-        }
-    ), 201
+    return jsonify({
+        "order_id": order_id,
+        "subtotal": subtotal,
+        "tax": tax,
+        "total_amount": total,
+        "status": "Placed",
+    }), 201
 
 
 @app.get("/api/orders/<int:order_id>")
@@ -306,87 +432,21 @@ def get_order(order_id):
         cursor.close()
         connection.close()
 
-    return jsonify(
-        {
-            "order_id": order["order_id"],
-            "status": order["status"],
-            "total_amount": float(order["total_amount"]),
-            "order_date": order["order_date"].isoformat()
-            if order["order_date"]
-            else None,
-            "items": [
-                {
-                    "name": item["name"],
-                    "size": item["size"],
-                    "quantity": item["quantity"],
-                    "item_price": float(item["item_price"]),
-                }
-                for item in items
-            ],
-        }
-    )
-
-
-@app.get("/api/reports/sales")
-@require_role("manager")
-def sales_report():
-    connection = get_db_connection()
-    cursor = connection.cursor(dictionary=True)
-
-    try:
-        cursor.execute(
-            """
-            SELECT
-                COUNT(*) AS total_orders,
-                COALESCE(SUM(total_amount), 0) AS total_sales,
-                COALESCE(AVG(total_amount), 0) AS average_order
-            FROM orders
-            WHERE status = 'Completed'
-            """
-        )
-        summary = cursor.fetchone()
-
-        cursor.execute(
-            """
-            SELECT
-                orders.order_id,
-                users.name AS customer_name,
-                orders.total_amount,
-                orders.status,
-                orders.order_date
-            FROM orders
-            JOIN users ON users.user_id = orders.user_id
-            WHERE orders.status = 'Completed'
-            ORDER BY orders.order_date DESC
-            """
-        )
-        completed_orders = cursor.fetchall()
-
-    finally:
-        cursor.close()
-        connection.close()
-
-    return jsonify(
-        {
-            "summary": {
-                "total_orders": summary["total_orders"],
-                "total_sales": float(summary["total_sales"]),
-                "average_order": float(summary["average_order"]),
-            },
-            "orders": [
-                {
-                    "order_id": order["order_id"],
-                    "customer_name": order["customer_name"],
-                    "total_amount": float(order["total_amount"]),
-                    "status": order["status"],
-                    "order_date": (
-                        order["order_date"].isoformat() if order["order_date"] else None
-                    ),
-                }
-                for order in completed_orders
-            ],
-        }
-    )
+    return jsonify({
+        "order_id": order["order_id"],
+        "status": order["status"],
+        "total_amount": float(order["total_amount"]),
+        "order_date": order["order_date"].isoformat() if order["order_date"] else None,
+        "items": [
+            {
+                "name": item["name"],
+                "size": item["size"],
+                "quantity": item["quantity"],
+                "item_price": float(item["item_price"]),
+            }
+            for item in items
+        ],
+    })
 
 
 if __name__ == "__main__":

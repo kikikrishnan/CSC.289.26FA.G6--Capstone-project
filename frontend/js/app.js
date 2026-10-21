@@ -17,6 +17,8 @@ let selectedPizza = null;
 let selectedSize = null;
 
 const money = amount => "$" + Number(amount).toFixed(2);
+const isEmployee = account =>
+  account && String(account.role || "").toLowerCase() === "employee";
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -60,6 +62,14 @@ async function api(path, options = {}) {
 }
 
 function nav() {
+  document.querySelector("#nav").innerHTML = user
+    ? `${isEmployee(user)
+      ? `<button onclick="page('currentorders')">Current Orders</button>`
+      : `<button onclick="page('menu')">Menu</button>
+         <button onclick="page('tracking')">Track Order</button>
+         <button onclick="page('cart')">Cart <b>${cart.length}</b></button>`}
+       <button onclick="logout()">Log out</button>`
+    : "";
   if (!user) {
     document.querySelector("#nav").innerHTML = "";
     return;
@@ -83,11 +93,12 @@ function nav() {
 
 function page(name) {
   nav();
-
   const app = document.querySelector("#app");
-
   const pages = {
     login,
+    employeelogin,
+    employeeregister,
+    currentorders,
     register,
     menu,
     cart: cartPage,
@@ -96,7 +107,6 @@ function page(name) {
     tracking,
     salesReport
   };
-
   pages[name](app);
 }
 
@@ -113,12 +123,12 @@ function login(app) {
       </form>
       <hr>
       <button class="secondary" onclick="page('register')">Create an Account</button>
+      <button class="secondary" onclick="page('employeelogin')">Employee Login</button>
     </div></section>`;
 }
 
 async function doLogin(event) {
   event.preventDefault();
-
   try {
     const result = await api("/login", {
       method: "POST",
@@ -127,10 +137,10 @@ async function doLogin(event) {
         password: document.querySelector("#password").value
       })
     });
-
     token = result.token;
     user = result.user;
     save();
+    page(isEmployee(user) ? "currentorders" : "menu");
 
     if (user.role === "manager") {
       page("salesReport");
@@ -141,6 +151,77 @@ async function doLogin(event) {
   } catch (error) {
     alert(error.message);
   }
+}
+
+function employeeregister(app) {
+    app.innerHTML = `
+        <section class="auth"><div class="card">
+            <div class="logo">🍕</div><small>EMPLOYEE REGISTRATION</small>
+            <h1>Create an Employee Account</h1>
+            <p>Register to manage orders.</p>
+            <form onsubmit="doEmployeeRegister(event)">
+                <label>Name<input id="name" required></label>
+                <label>Email<input id="email" type="email" required></label>
+                <label>Password<input id="password" type="password" minlength="6" required></label>
+                <button class="primary">Create Account</button>
+                <button class="secondary" onclick="page('employeelogin')">Back to Employee Login</button>
+            </form>
+        </div></section>`;
+}
+
+async function doEmployeeRegister(event) {
+    event.preventDefault();
+    try {
+        const result = await api("/employee/register", {
+            method: "POST",
+            body: JSON.stringify({
+                name: document.querySelector("#name").value,
+                email: document.querySelector("#email").value,
+                password: document.querySelector("#password").value
+            })
+        });
+        token = result.token;
+        user = result.user;
+        save();
+        page("employeelogin");
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+function employeelogin(app) {
+    app.innerHTML = `
+        <section class="auth"><div class="card">
+            <div class="logo">🍕</div><small>EMPLOYEE LOGIN</small>
+            <h1>Sign in to SliceSync</h1>
+            <p>Access your employee account.</p>
+            <form onsubmit="doEmployeeLogin(event)">
+                <label>Email<input id="email" type="email" required></label>
+                <label>Password<input id="password" type="password" required></label>
+                <button class="primary">Sign In</button>
+                <button class="secondary" onclick="page('employeeregister')">Create an Account</button>
+                <button class="secondary" onclick="page('login')">Back to Customer Login</button>
+            </form>
+        </div></section>`;
+}
+
+async function doEmployeeLogin(event) {
+    event.preventDefault();
+    try {
+        const result = await api("/employee/login", {
+            method: "POST",
+            body: JSON.stringify({
+                email: document.querySelector("#email").value,
+                password: document.querySelector("#password").value
+            })
+        });
+        token = result.token;
+        user = result.user;
+        save();
+        page("currentorders");
+    } catch (error) {
+        alert(error.message);
+    }
 }
 
 function register(app) {
@@ -363,7 +444,7 @@ function checkout(app) {
 
 async function placeOrder() {
   try {
-    order = await api("/orders", {
+    order = await api("/orders/create", {
       method: "POST",
       body: JSON.stringify({
         items: cart.map(item => ({
@@ -398,8 +479,60 @@ function confirmation(app) {
     </div></section>`;
 }
 
+async function currentorders(app) {
+  app.innerHTML = `<section class="content narrow"><p>Loading current orders...</p></section>`;
+
+  try {
+    const orders = await api("/employee/orders");
+    const sortedOrders = [...orders].sort((a, b) => b.order_id - a.order_id);
+
+    app.innerHTML = `
+      <section class="content narrow">
+        <div class="heading"><small>CURRENT ORDERS</small><h1>Manage Orders</h1></div>
+        ${sortedOrders.length === 0 ? `<p>No current orders.</p>` : ""}
+        ${sortedOrders.map(currentOrder => `
+          <div class="card">
+            <div class="row"><span>Order ID</span><b>${currentOrder.order_id}</b></div>
+            <div class="row"><span>Customer</span><b>${escapeHtml(currentOrder.customer_name)}</b></div>
+            <div class="row"><span>Status</span><b>${escapeHtml(currentOrder.status)}</b></div>
+            <div class="row"><span>Order Date</span><b>${new Date(currentOrder.order_date).toLocaleDateString()}</b></div>
+            <div class="row"><span>Delivery Date</span><b>${new Date(currentOrder.delivery_date).toLocaleDateString()}</b></div>
+            <div class="row"><span>Total</span><b>${money(currentOrder.total)}</b></div>
+            <button class="primary" onclick="updateOrderStatus(${currentOrder.order_id})">Update Status</button>
+          </div>`).join("")}
+      </section>`;
+  } catch (error) {
+    if (error.status === 401) {
+      logout();
+      return;
+    }
+    app.innerHTML = `
+      <section class="content narrow">
+        <p>${escapeHtml(error.message)}</p>
+        <button class="primary" onclick="page('currentorders')">Try again</button>
+      </section>`;
+  }
+}
+
+async function updateOrderStatus(orderId) {
+  const newStatus = prompt("Enter new status (Placed, Preparing, Ready, Completed):");
+  if (!newStatus) return;
+
+  try {
+    await api(`/orders/${orderId}/status`, {
+      method: "PUT",
+      body: JSON.stringify({ status: newStatus })
+    });
+    alert("Order status updated successfully.");
+    page("currentorders");
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
 async function tracking(app) {
-  if (!order?.order_id) {
+  const orders = await api("/customer/orders").catch(() => null);
+  if (!orders || !Array.isArray(orders) || orders.length === 0) {
     app.innerHTML = `
       <section class="content narrow">
         <div class="heading"><small>ORDER TRACKING</small><h1>Track Your Order</h1></div>
@@ -413,31 +546,36 @@ async function tracking(app) {
   app.innerHTML = `<section class="content narrow"><p>Loading order...</p></section>`;
 
   try {
-    const currentOrder = await api(`/orders/${order.order_id}`);
-    order = currentOrder;
+    const sortedOrders = [...orders].sort((a, b) => b.order_date - a.order_date);
+    const currentOrders = await Promise.all(
+      sortedOrders.map(summary => api(`/orders/${summary.order_id}`))
+    );
+    order = currentOrders[currentOrders.length - 1];
     save();
 
     const statuses = ["Placed", "Preparing", "Ready", "Completed"];
-    const currentStep = statuses.indexOf(currentOrder.status);
 
     app.innerHTML = `
       <section class="content narrow">
         <div class="heading"><small>ORDER TRACKING</small><h1>Track Your Order</h1></div>
-        <div class="card">
-          <div class="row"><span>Order</span><b>${currentOrder.order_id}</b></div>
-          <div class="steps">
-            ${statuses.map((status, index) => `
-              <div class="${index <= currentStep ? "active" : ""}">
-                <span>${index <= currentStep ? "✓" : index + 1}</span>
-                <b>${escapeHtml(status)}</b>
-              </div>`).join("")}
+        ${currentOrders.map(currentOrder => {
+          const currentStep = statuses.indexOf(currentOrder.status);
+          return `<div class="card">
+            <div class="row"><span>Order</span><b>${currentOrder.order_date}</b></div>
+            <div class="steps">
+              ${statuses.map((status, index) => `
+                <div class="${index <= currentStep ? "active" : ""}">
+                  <span>${index <= currentStep ? "✓" : index + 1}</span>
+                  <b>${escapeHtml(status)}</b>
+                </div>`).join("")}
+            </div>
+            <p class="center">Current status: <b>${escapeHtml(currentOrder.status)}</b></p>
+            <p>${currentOrder.items.map(item =>
+              `${escapeHtml(item.quantity)} × ${escapeHtml(item.size)} ${escapeHtml(item.name)}`
+            ).join("<br>")}</p>
           </div>
-          <p class="center">Current status: <b>${escapeHtml(currentOrder.status)}</b></p>
-          <p>${currentOrder.items.map(item =>
-            `${escapeHtml(item.quantity)} × ${escapeHtml(item.size)} ${escapeHtml(item.name)}`
-          ).join("<br>")}</p>
-          <button class="secondary" onclick="page('menu')">Order More Pizza</button>
-        </div>
+        `}).join("")}
+        <button class="secondary" onclick="page('menu')">Order More Pizza</button>
       </section>`;
   } catch (error) {
     if (error.status === 401) {
@@ -548,3 +686,4 @@ page(
     ? (user.role === "manager" ? "salesReport" : "menu")
     : "login"
 );
+page(user && token ? (isEmployee(user) ? "currentorders" : "menu") : "login");
