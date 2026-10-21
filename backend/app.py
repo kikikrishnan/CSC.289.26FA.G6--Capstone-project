@@ -38,6 +38,7 @@ def require_auth(handler):
             return error("Session expired. Please sign in again.", 401)
 
         g.user_id = payload.get("user_id")
+        g.role = payload.get("role")
         if not g.user_id:
             return error("Invalid session.", 401)
 
@@ -46,8 +47,28 @@ def require_auth(handler):
     return wrapped
 
 
+def require_role(*allowed_roles):
+    def decorator(handler):
+        @wraps(handler)
+        @require_auth
+        def wrapped(*args, **kwargs):
+            if g.role not in allowed_roles:
+                return error("Permission denied.", 403)
+
+            return handler(*args, **kwargs)
+
+        return wrapped
+
+    return decorator
+
+
 def auth_response(user):
-    token = token_signer.dumps({"user_id": user["user_id"]})
+    token = token_signer.dumps(
+        {
+            "user_id": user["user_id"],
+            "role": user.get("role", "customer"),
+        }
+    )
     return jsonify({
         "token": token,
         "user": {
@@ -430,6 +451,63 @@ def get_order(order_id):
                 "item_price": float(item["item_price"]),
             }
             for item in items
+        ],
+    })
+
+
+@app.get("/api/reports/sales")
+@require_role("manager")
+def sales_report():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    try:
+        cursor.execute(
+            """
+            SELECT
+                COUNT(*) AS total_orders,
+                COALESCE(SUM(total_amount), 0) AS total_sales,
+                COALESCE(AVG(total_amount), 0) AS average_order
+            FROM orders
+            WHERE status = 'Completed'
+            """
+        )
+        summary = cursor.fetchone()
+
+        cursor.execute(
+            """
+            SELECT
+                orders.order_id,
+                users.name AS customer_name,
+                orders.total_amount,
+                orders.status,
+                orders.order_date
+            FROM orders
+            JOIN users ON users.user_id = orders.user_id
+            WHERE orders.status = 'Completed'
+            ORDER BY orders.order_date DESC
+            """
+        )
+        completed_orders = cursor.fetchall()
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify({
+        "summary": {
+            "total_orders": summary["total_orders"],
+            "total_sales": float(summary["total_sales"]),
+            "average_order": float(summary["average_order"]),
+        },
+        "orders": [
+            {
+                "order_id": order["order_id"],
+                "customer_name": order["customer_name"],
+                "total_amount": float(order["total_amount"]),
+                "status": order["status"],
+                "order_date": order["order_date"].isoformat() if order["order_date"] else None,
+            }
+            for order in completed_orders
         ],
     })
 

@@ -19,6 +19,8 @@ let selectedSize = null;
 const money = amount => "$" + Number(amount).toFixed(2);
 const isEmployee = account =>
   account && String(account.role || "").toLowerCase() === "employee";
+const isManager = account =>
+  account && String(account.role || "").toLowerCase() === "manager";
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -63,11 +65,13 @@ async function api(path, options = {}) {
 
 function nav() {
   document.querySelector("#nav").innerHTML = user
-    ? `${isEmployee(user)
-      ? `<button onclick="page('currentorders')">Current Orders</button>`
-      : `<button onclick="page('menu')">Menu</button>
-         <button onclick="page('tracking')">Track Order</button>
-         <button onclick="page('cart')">Cart <b>${cart.length}</b></button>`}
+    ? `${isManager(user)
+      ? `<button onclick="page('salesreport')">Sales Reports</button>`
+      : isEmployee(user)
+        ? `<button onclick="page('currentorders')">Current Orders</button>`
+        : `<button onclick="page('menu')">Menu</button>
+           <button onclick="page('tracking')">Track Order</button>
+           <button onclick="page('cart')">Cart <b>${cart.length}</b></button>`}
        <button onclick="logout()">Log out</button>`
     : "";
 }
@@ -85,7 +89,8 @@ function page(name) {
     cart: cartPage,
     checkout,
     confirmation,
-    tracking
+    tracking,
+    salesreport
   };
   pages[name](app);
 }
@@ -120,7 +125,7 @@ async function doLogin(event) {
     token = result.token;
     user = result.user;
     save();
-    page(isEmployee(user) ? "currentorders" : "menu");
+    page(isManager(user) ? "salesreport" : (isEmployee(user) ? "currentorders" : "menu"));
   } catch (error) {
     alert(error.message);
   }
@@ -564,4 +569,84 @@ async function tracking(app) {
   }
 }
 
-page(user && token ? (isEmployee(user) ? "currentorders" : "menu") : "login");
+async function salesreport(app) {
+  app.innerHTML = `<section class="content narrow"><p>Loading sales report...</p></section>`;
+
+  try {
+    const report = await api("/reports/sales");
+
+    app.innerHTML = `
+      <section class="content narrow">
+        <div class="heading">
+          <div>
+            <small>MANAGER DASHBOARD</small>
+            <h1>Sales Reports</h1>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Sales Summary</h2>
+
+          <div class="row">
+            <span>Total Orders</span>
+            <b>${report.summary.total_orders}</b>
+          </div>
+
+          <div class="row">
+            <span>Total Sales</span>
+            <b>${money(report.summary.total_sales)}</b>
+          </div>
+
+          <div class="row">
+            <span>Average Order</span>
+            <b>${money(report.summary.average_order)}</b>
+          </div>
+        </div>
+
+        <div class="heading">
+          <div>
+            <small>COMPLETED ORDERS</small>
+            <h2>Order Details</h2>
+          </div>
+        </div>
+
+        ${report.orders.length
+          ? report.orders.map(salesOrder => `
+              <div class="card">
+                <div class="row">
+                  <span>Order #${salesOrder.order_id}</span>
+                  <b>${escapeHtml(salesOrder.status)}</b>
+                </div>
+
+                <p>
+                  Customer:
+                  <b>${escapeHtml(salesOrder.customer_name)}</b>
+                </p>
+
+                <p>
+                  Total:
+                  <b>${money(salesOrder.total_amount)}</b>
+                </p>
+              </div>
+            `).join("")
+          : `
+              <div class="empty">
+                <h2>No completed orders</h2>
+                <p>Completed orders will appear in the sales report.</p>
+              </div>
+            `}
+      </section>`;
+  } catch (error) {
+    if (error.status === 401) {
+      logout();
+      return;
+    }
+
+    app.innerHTML = `
+      <section class="content narrow">
+        <p>${escapeHtml(error.message)}</p>
+      </section>`;
+  }
+}
+
+page(user && token ? (isManager(user) ? "salesreport" : (isEmployee(user) ? "currentorders" : "menu")) : "login");
