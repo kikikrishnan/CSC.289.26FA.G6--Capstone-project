@@ -63,12 +63,7 @@ def require_role(*allowed_roles):
 
 
 def auth_response(user):
-    token = token_signer.dumps(
-        {
-            "user_id": user["user_id"],
-            "role": user.get("role", "customer"),
-        }
-    )
+    token = token_signer.dumps({"user_id": user["user_id"], "role": user.get("role", "customer")})
     return jsonify({
         "token": token,
         "user": {
