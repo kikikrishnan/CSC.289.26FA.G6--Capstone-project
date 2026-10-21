@@ -220,9 +220,15 @@ def get_employee_order_list():
     try:
         cursor.execute(
             """
-            SELECT order_id, status, total_amount, order_date
+            SELECT
+                orders.order_id,
+                orders.status,
+                orders.total_amount,
+                orders.order_date,
+                users.name AS customer_name
             FROM orders
-            ORDER BY order_date DESC
+            JOIN users ON users.user_id = orders.user_id
+            ORDER BY orders.order_date DESC
             """
         )
         orders = cursor.fetchall()
@@ -236,6 +242,7 @@ def get_employee_order_list():
             "status": order["status"],
             "total_amount": float(order["total_amount"]),
             "order_date": order["order_date"].isoformat() if order["order_date"] else None,
+            "customer_name": order["customer_name"],
         }
         for order in orders
     ])
