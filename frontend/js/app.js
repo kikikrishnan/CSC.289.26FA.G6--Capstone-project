@@ -18,7 +18,22 @@ let selectedSize = null;
 
 const money = amount => "$" + Number(amount).toFixed(2);
 const isEmployee = account =>
-  account && String(account.role || "").toLowerCase() === "employee";
+  account && ["employee", "manager"].includes(String(account.role || "").toLowerCase());
+
+function formatOrderDate(value) {
+  if (!value) return "Unavailable";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Unavailable";
+
+  return date.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  });
+}
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -163,6 +178,10 @@ function employeeregister(app) {
                 <label>Name<input id="name" required></label>
                 <label>Email<input id="email" type="email" required></label>
                 <label>Password<input id="password" type="password" minlength="6" required></label>
+                <label>
+                  <input id="manager" type="checkbox">
+                  Register as manager
+                </label>
                 <button class="primary">Create Account</button>
                 <button class="secondary" onclick="page('employeelogin')">Back to Employee Login</button>
             </form>
@@ -177,13 +196,14 @@ async function doEmployeeRegister(event) {
             body: JSON.stringify({
                 name: document.querySelector("#name").value,
                 email: document.querySelector("#email").value,
-                password: document.querySelector("#password").value
+                password: document.querySelector("#password").value,
+                role: document.querySelector("#manager").checked ? "manager" : "employee"
             })
         });
         token = result.token;
         user = result.user;
         save();
-        page("employeelogin");
+        page(user.role === "manager" ? "salesReport" : "currentorders");
     } catch (error) {
         alert(error.message);
     }
@@ -218,7 +238,7 @@ async function doEmployeeLogin(event) {
         token = result.token;
         user = result.user;
         save();
-        page("currentorders");
+        page(user.role === "manager" ? "salesReport" : "currentorders");
     } catch (error) {
         alert(error.message);
     }
@@ -495,8 +515,8 @@ async function currentorders(app) {
             <div class="row"><span>Order ID</span><b>${currentOrder.order_id}</b></div>
             <div class="row"><span>Customer</span><b>${escapeHtml(currentOrder.customer_name)}</b></div>
             <div class="row"><span>Status</span><b>${escapeHtml(currentOrder.status)}</b></div>
-            <div class="row"><span>Order Date</span><b>${new Date(currentOrder.order_date).toLocaleDateString()}</b></div>
-            <div class="row"><span>Delivery Date</span><b>${new Date(currentOrder.delivery_date).toLocaleDateString()}</b></div>
+            <div class="row"><span>Order Date</span><b>${formatOrderDate(currentOrder.order_date)}</b></div>
+            <div class="row"><span>Delivery Date</span><b>${formatOrderDate(currentOrder.delivery_date)}</b></div>
             <div class="row"><span>Total</span><b>${money(currentOrder.total)}</b></div>
             <button class="primary" onclick="updateOrderStatus(${currentOrder.order_id})">Update Status</button>
           </div>`).join("")}
@@ -561,7 +581,7 @@ async function tracking(app) {
         ${currentOrders.map(currentOrder => {
           const currentStep = statuses.indexOf(currentOrder.status);
           return `<div class="card">
-            <div class="row"><span>Order</span><b>${currentOrder.order_date}</b></div>
+            <div class="row"><span>Order</span><b>${formatOrderDate(currentOrder.order_date)}</b></div>
             <div class="steps">
               ${statuses.map((status, index) => `
                 <div class="${index <= currentStep ? "active" : ""}">

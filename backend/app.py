@@ -62,7 +62,10 @@ def require_role(*allowed_roles):
 
 
 def auth_response(user):
-    token = token_signer.dumps({"user_id": user["user_id"]})
+    token = token_signer.dumps({
+        "user_id": user["user_id"],
+        "role": user.get("role", "customer"),
+    })
     return jsonify({
         "token": token,
         "user": {
@@ -84,8 +87,9 @@ def employee_register():
     name = str(data.get("name", "")).strip()
     email = str(data.get("email", "")).strip().lower()
     password = str(data.get("password", ""))
+    role = str(data.get("role", "employee")).strip().lower()
 
-    if not name or not email or len(password) < 6:
+    if not name or not email or len(password) < 6 or role not in ("employee", "manager"):
         return error("Enter a name, valid email, and password of at least 6 characters.", 400)
 
     connection = get_db_connection()
@@ -96,14 +100,14 @@ def employee_register():
             INSERT INTO users (name, email, password_hash, role)
             VALUES (%s, %s, %s, %s)
             """,
-            (name, email, generate_password_hash(password), "employee"),
+            (name, email, generate_password_hash(password), role),
         )
         connection.commit()
         user = {
             "user_id": cursor.lastrowid,
             "name": name,
             "email": email,
-            "role": "employee",
+            "role": role,
         }
     except IntegrityError:
         connection.rollback()
@@ -242,7 +246,7 @@ def update_order_status(order_id):
     data = request.get_json(silent=True) or {}
     new_status = str(data.get("status", "")).strip()
 
-    if new_status not in ["Placed", "Preparing", "Out for Delivery", "Delivered", "Cancelled"]:
+    if new_status not in ["Placed", "Preparing", "Ready", "Completed"]:
         return error("Invalid status value.", 400)
 
     connection = get_db_connection()
@@ -286,7 +290,11 @@ def employee_login():
         cursor.close()
         connection.close()
 
-    if not user or user["role"] != "employee" or not check_password_hash(user["password_hash"], password):
+    if (
+        not user
+        or user["role"] not in ("employee", "manager")
+        or not check_password_hash(user["password_hash"], password)
+    ):
         return error("Email or password is incorrect.", 401)
 
     return auth_response(user)
@@ -448,6 +456,66 @@ def get_order(order_id):
         ],
     })
 
+@app.get("/api/reports/sales")
+@require_role("manager")
+def sales_report():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    try:
+        cursor.execute(
+            """
+            SELECT
+                COUNT(*) AS total_orders,
+                COALESCE(SUM(total_amount), 0) AS total_sales,
+                COALESCE(AVG(total_amount), 0) AS average_order
+            FROM orders
+            WHERE status = 'Completed'
+            """
+        )
+        summary = cursor.fetchone()
+
+        cursor.execute(
+            """
+            SELECT
+                orders.order_id,
+                users.name AS customer_name,
+                orders.total_amount,
+                orders.status,
+                orders.order_date
+            FROM orders
+            JOIN users ON users.user_id = orders.user_id
+            WHERE orders.status = 'Completed'
+            ORDER BY orders.order_date DESC
+            """
+        )
+        completed_orders = cursor.fetchall()
+
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify(
+        {
+            "summary": {
+                "total_orders": summary["total_orders"],
+                "total_sales": float(summary["total_sales"]),
+                "average_order": float(summary["average_order"]),
+            },
+            "orders": [
+                {
+                    "order_id": order["order_id"],
+                    "customer_name": order["customer_name"],
+                    "total_amount": float(order["total_amount"]),
+                    "status": order["status"],
+                    "order_date": (
+                        order["order_date"].isoformat() if order["order_date"] else None
+                    ),
+                }
+                for order in completed_orders
+            ],
+        }
+    )
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
