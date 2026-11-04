@@ -18,8 +18,9 @@ let selectedSize = null;
 
 const money = amount => "$" + Number(amount).toFixed(2);
 const isEmployee = account =>
-  account && ["employee", "manager"].includes(String(account.role || "").toLowerCase());
-
+  account && String(account.role || "").toLowerCase() === "employee";
+const isManager = account =>
+  account && String(account.role || "").toLowerCase() === "manager";
 function formatOrderDate(value) {
   if (!value) return "Unavailable";
 
@@ -77,20 +78,12 @@ async function api(path, options = {}) {
 }
 
 function nav() {
-  document.querySelector("#nav").innerHTML = user
-    ? `${isEmployee(user)
-      ? `<button onclick="page('currentorders')">Current Orders</button>`
-      : `<button onclick="page('menu')">Menu</button>
-         <button onclick="page('tracking')">Track Order</button>
-         <button onclick="page('cart')">Cart <b>${cart.length}</b></button>`}
-       <button onclick="logout()">Log out</button>`
-    : "";
   if (!user) {
     document.querySelector("#nav").innerHTML = "";
     return;
   }
 
-  if (user.role === "manager") {
+  if (isManager(user)) {
     document.querySelector("#nav").innerHTML = `
       <button onclick="page('salesReport')">Sales Reports</button>
       <button onclick="logout()">Log out</button>
@@ -98,12 +91,13 @@ function nav() {
     return;
   }
 
-  document.querySelector("#nav").innerHTML = `
-    <button onclick="page('menu')">Menu</button>
-    <button onclick="page('tracking')">Track Order</button>
-    <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
-    <button onclick="logout()">Log out</button>
-  `;
+  document.querySelector("#nav").innerHTML = isEmployee(user)
+    ? `<button onclick="page('currentorders')">Current Orders</button>
+       <button onclick="logout()">Log out</button>`
+    : `<button onclick="page('menu')">Menu</button>
+       <button onclick="page('tracking')">Track Order</button>
+       <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
+       <button onclick="logout()">Log out</button>`;
 }
 
 function page(name) {
@@ -155,14 +149,7 @@ async function doLogin(event) {
     token = result.token;
     user = result.user;
     save();
-    page(isEmployee(user) ? "currentorders" : "menu");
-
-    if (user.role === "manager") {
-      page("salesReport");
-    } else {
-      page("menu");
-    }
-
+    page(isManager(user) ? "salesReport" : (isEmployee(user) ? "currentorders" : "menu"));
   } catch (error) {
     alert(error.message);
   }
@@ -685,7 +672,6 @@ async function salesReport(app) {
         }
       </section>
     `;
-
   } catch (error) {
     if (error.status === 401) {
       logout();
@@ -702,7 +688,6 @@ async function salesReport(app) {
 
 page(
   user && token
-    ? (user.role === "manager" ? "salesReport" : "menu")
+    ? (isManager(user) ? "salesReport" : (isEmployee(user) ? "currentorders" : "menu"))
     : "login"
 );
-page(user && token ? (isEmployee(user) ? "currentorders" : "menu") : "login");
