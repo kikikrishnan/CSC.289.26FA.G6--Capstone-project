@@ -21,6 +21,20 @@ const isEmployee = account =>
   account && String(account.role || "").toLowerCase() === "employee";
 const isManager = account =>
   account && String(account.role || "").toLowerCase() === "manager";
+function formatOrderDate(value) {
+  if (!value) return "Unavailable";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Unavailable";
+
+  return date.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  });
+}
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -64,21 +78,26 @@ async function api(path, options = {}) {
 }
 
 function nav() {
-  if (user && isManager(user)) {
-    document.querySelector("#nav").innerHTML = `
-      <button onclick="page('salesreport')">Sales Reports</button>
-      <button onclick="logout()">Log out</button>`;
+  if (!user) {
+    document.querySelector("#nav").innerHTML = "";
     return;
   }
 
-  document.querySelector("#nav").innerHTML = user
-    ? `${isEmployee(user)
-      ? `<button onclick="page('currentorders')">Current Orders</button>`
-      : `<button onclick="page('menu')">Menu</button>
-         <button onclick="page('tracking')">Track Order</button>
-         <button onclick="page('cart')">Cart <b>${cart.length}</b></button>`}
+  if (isManager(user)) {
+    document.querySelector("#nav").innerHTML = `
+      <button onclick="page('salesReport')">Sales Reports</button>
+      <button onclick="logout()">Log out</button>
+    `;
+    return;
+  }
+
+  document.querySelector("#nav").innerHTML = isEmployee(user)
+    ? `<button onclick="page('currentorders')">Current Orders</button>
        <button onclick="logout()">Log out</button>`
-    : "";
+    : `<button onclick="page('menu')">Menu</button>
+       <button onclick="page('tracking')">Track Order</button>
+       <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
+       <button onclick="logout()">Log out</button>`;
 }
 
 function page(name) {
@@ -95,7 +114,7 @@ function page(name) {
     checkout,
     confirmation,
     tracking,
-    salesreport
+    salesReport
   };
   pages[name](app);
 }
@@ -130,7 +149,7 @@ async function doLogin(event) {
     token = result.token;
     user = result.user;
     save();
-    page(isManager(user) ? "salesreport" : (isEmployee(user) ? "currentorders" : "menu"));
+    page(isManager(user) ? "salesReport" : (isEmployee(user) ? "currentorders" : "menu"));
   } catch (error) {
     alert(error.message);
   }
@@ -146,6 +165,10 @@ function employeeregister(app) {
                 <label>Name<input id="name" required></label>
                 <label>Email<input id="email" type="email" required></label>
                 <label>Password<input id="password" type="password" minlength="6" required></label>
+                <label>
+                  <input id="manager" type="checkbox">
+                  Register as manager
+                </label>
                 <button class="primary">Create Account</button>
                 <button class="secondary" onclick="page('employeelogin')">Back to Employee Login</button>
             </form>
@@ -160,13 +183,14 @@ async function doEmployeeRegister(event) {
             body: JSON.stringify({
                 name: document.querySelector("#name").value,
                 email: document.querySelector("#email").value,
-                password: document.querySelector("#password").value
+                password: document.querySelector("#password").value,
+                role: document.querySelector("#manager").checked ? "manager" : "employee"
             })
         });
         token = result.token;
         user = result.user;
         save();
-        page("employeelogin");
+        page(user.role === "manager" ? "salesReport" : "currentorders");
     } catch (error) {
         alert(error.message);
     }
@@ -201,7 +225,7 @@ async function doEmployeeLogin(event) {
         token = result.token;
         user = result.user;
         save();
-        page("currentorders");
+        page(user.role === "manager" ? "salesReport" : "currentorders");
     } catch (error) {
         alert(error.message);
     }
@@ -478,9 +502,8 @@ async function currentorders(app) {
             <div class="row"><span>Order ID</span><b>${currentOrder.order_id}</b></div>
             <div class="row"><span>Customer</span><b>${escapeHtml(currentOrder.customer_name)}</b></div>
             <div class="row"><span>Status</span><b>${escapeHtml(currentOrder.status)}</b></div>
-            <div class="row"><span>Order Date</span><b>${new Date(currentOrder.order_date).toLocaleDateString()}</b></div>
-            <div class="row"><span>Delivery Date</span><b>${new Date(currentOrder.delivery_date).toLocaleDateString()}</b></div>
-            <div class="row"><span>Total</span><b>${money(currentOrder.total)}</b></div>
+            <div class="row"><span>Order Date</span><b>${formatOrderDate(currentOrder.order_date)}</b></div>
+            <div class="row"><span>Total</span><b>${money(currentOrder.total_amount)}</b></div>
             <button class="primary" onclick="updateOrderStatus(${currentOrder.order_id})">Update Status</button>
           </div>`).join("")}
       </section>`;
@@ -526,7 +549,6 @@ async function tracking(app) {
     return;
   }
 
-
   app.innerHTML = `<section class="content narrow"><p>Loading order...</p></section>`;
 
   try {
@@ -545,7 +567,7 @@ async function tracking(app) {
         ${currentOrders.map(currentOrder => {
           const currentStep = statuses.indexOf(currentOrder.status);
           return `<div class="card">
-            <div class="row"><span>Order</span><b>${currentOrder.order_date}</b></div>
+            <div class="row"><span>Order</span><b>${formatOrderDate(currentOrder.order_date)}</b></div>
             <div class="steps">
               ${statuses.map((status, index) => `
                 <div class="${index <= currentStep ? "active" : ""}">
@@ -574,8 +596,12 @@ async function tracking(app) {
   }
 }
 
-async function salesreport(app) {
-  app.innerHTML = `<section class="content narrow"><p>Loading sales report...</p></section>`;
+async function salesReport(app) {
+  app.innerHTML = `
+    <section class="content narrow">
+      <p>Loading sales report...</p>
+    </section>
+  `;
 
   try {
     const report = await api("/reports/sales");
@@ -615,32 +641,37 @@ async function salesreport(app) {
           </div>
         </div>
 
-        ${report.orders.length
-          ? report.orders.map(salesOrder => `
-              <div class="card">
-                <div class="row">
-                  <span>Order #${salesOrder.order_id}</span>
-                  <b>${escapeHtml(salesOrder.status)}</b>
+        ${
+          report.orders.length
+            ? report.orders.map(order => `
+                <div class="card">
+                  <div class="row">
+                    <span>Order #${order.order_id}</span>
+                    <b>${escapeHtml(order.status)}</b>
+                  </div>
+
+                  <p>
+                    Customer:
+                    <b>${escapeHtml(order.customer_name)}</b>
+                  </p>
+
+                  <p>
+                    Total:
+                    <b>${money(order.total_amount)}</b>
+                  </p>
                 </div>
-
-                <p>
-                  Customer:
-                  <b>${escapeHtml(salesOrder.customer_name)}</b>
-                </p>
-
-                <p>
-                  Total:
-                  <b>${money(salesOrder.total_amount)}</b>
-                </p>
-              </div>
-            `).join("")
-          : `
-              <div class="empty">
-                <h2>No completed orders</h2>
-                <p>Completed orders will appear in the sales report.</p>
-              </div>
-            `}
-      </section>`;
+              `).join("")
+            : `
+                <div class="empty">
+                  <h2>No completed orders</h2>
+                  <p>
+                    Completed orders will appear in the sales report.
+                  </p>
+                </div>
+              `
+        }
+      </section>
+    `;
   } catch (error) {
     if (error.status === 401) {
       logout();
@@ -650,8 +681,13 @@ async function salesreport(app) {
     app.innerHTML = `
       <section class="content narrow">
         <p>${escapeHtml(error.message)}</p>
-      </section>`;
+      </section>
+    `;
   }
 }
 
-page(user && token ? (isManager(user) ? "salesreport" : (isEmployee(user) ? "currentorders" : "menu")) : "login");
+page(
+  user && token
+    ? (isManager(user) ? "salesReport" : (isEmployee(user) ? "currentorders" : "menu"))
+    : "login"
+);
