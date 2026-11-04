@@ -211,7 +211,54 @@ def get_pizzas():
         {"id": item["sizes"][0]["id"], **item}
         for item in grouped.values()
     ])
+# Get available pizza crusts and toppings
+@app.get("/api/customization")
+@require_auth
+def get_customization():
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
 
+    try:
+        cursor.execute(
+            """
+            SELECT crust_id, name, extra_price
+            FROM crusts
+            ORDER BY crust_id
+            """
+        )
+        crusts = cursor.fetchall()
+
+        cursor.execute(
+            """
+            SELECT topping_id, name, extra_price
+            FROM toppings
+            ORDER BY topping_id
+            """
+        )
+        toppings = cursor.fetchall()
+
+    finally:
+        cursor.close()
+        connection.close()
+
+    return jsonify({
+        "crusts": [
+            {
+                "id": crust["crust_id"],
+                "name": crust["name"],
+                "price": float(crust["extra_price"])
+            }
+            for crust in crusts
+        ],
+        "toppings": [
+            {
+                "id": topping["topping_id"],
+                "name": topping["name"],
+                "price": float(topping["extra_price"])
+            }
+            for topping in toppings
+        ]
+    })
 @app.get("/api/employee/orders")
 @require_auth
 def get_employee_order_list():
@@ -336,6 +383,7 @@ def get_order_list():
         for order in orders
     ])
 
+
 @app.post("/api/orders/create")
 @require_auth
 def create_order():
@@ -367,12 +415,76 @@ def create_order():
                 (pizza_id,),
             )
             pizza = cursor.fetchone()
+
             if not pizza:
                 return error("A selected pizza is no longer available.", 400)
 
             price = float(pizza["price"])
+
+            # Validate and price the selected crust
+            crust_id = item.get("crust_id")
+            if crust_id is not None:
+                try:
+                    crust_id = int(crust_id)
+                except (TypeError, ValueError):
+                    return error("Invalid crust selection.", 400)
+
+                cursor.execute(
+                    "SELECT crust_id, extra_price FROM crusts WHERE crust_id = %s",
+                    (crust_id,),
+                )
+                crust = cursor.fetchone()
+
+                if not crust:
+                    return error("Selected crust is unavailable.", 400)
+
+                price += float(crust["extra_price"])
+
+            # Validate and price selected toppings
+            topping_ids = item.get("topping_ids", [])
+
+            if not isinstance(topping_ids, list):
+                return error("Invalid toppings selection.", 400)
+
+            try:
+                topping_ids = [int(tid) for tid in topping_ids]
+            except (TypeError, ValueError):
+                return error("Invalid topping ID.", 400)
+
+            if len(topping_ids) != len(set(topping_ids)):
+                return error("Duplicate toppings are not allowed.", 400)
+
+            if len(topping_ids) > 20:
+                return error("Too many toppings selected.", 400)
+
+            for topping_id in topping_ids:
+                cursor.execute(
+                    "SELECT topping_id, extra_price FROM toppings WHERE topping_id = %s",
+                    (topping_id,),
+                )
+                topping = cursor.fetchone()
+
+                if not topping:
+                    return error("A selected topping is unavailable.", 400)
+
+                price += float(topping["extra_price"])
+
+            instructions = item.get("special_instructions", "")
+
+            if not isinstance(instructions, str) or len(instructions) > 500:
+                return error("Invalid special instructions.", 400)
+
+            price = round(price, 2)
             subtotal += price * quantity
-            order_items.append((pizza_id, quantity, price))
+
+            order_items.append({
+                "pizza_id": pizza_id,
+                "quantity": quantity,
+                "price": price,
+                "crust_id": crust_id,
+                "topping_ids": topping_ids,
+                "instructions": instructions.strip(),
+            })
 
         subtotal = round(subtotal, 2)
         tax = round(subtotal * 0.07, 2)
@@ -387,19 +499,57 @@ def create_order():
         )
         order_id = cursor.lastrowid
 
-        for pizza_id, quantity, price in order_items:
+        for item in order_items:
             cursor.execute(
                 """
-                INSERT INTO order_items (order_id, pizza_id, quantity, item_price)
+                INSERT INTO order_items
+                    (order_id, pizza_id, quantity, item_price)
                 VALUES (%s, %s, %s, %s)
                 """,
-                (order_id, pizza_id, quantity, price),
+                (
+                    order_id,
+                    item["pizza_id"],
+                    item["quantity"],
+                    item["price"],
+                ),
             )
 
+            order_item_id = cursor.lastrowid
+
+            if (
+                item["crust_id"] is not None
+                or item["topping_ids"]
+                or item["instructions"]
+            ):
+                cursor.execute(
+                    """
+                    INSERT INTO order_item_customizations
+                        (order_item_id, crust_id, special_instructions)
+                    VALUES (%s, %s, %s)
+                    """,
+                    (
+                        order_item_id,
+                        item["crust_id"],
+                        item["instructions"],
+                    ),
+                )
+
+            for topping_id in item["topping_ids"]:
+                cursor.execute(
+                    """
+                    INSERT INTO order_item_toppings
+                        (order_item_id, topping_id)
+                    VALUES (%s, %s)
+                    """,
+                    (order_item_id, topping_id),
+                )
+
         connection.commit()
+
     except Exception:
         connection.rollback()
         raise
+
     finally:
         cursor.close()
         connection.close()
@@ -411,8 +561,6 @@ def create_order():
         "total_amount": total,
         "status": "Placed",
     }), 201
-
-
 @app.get("/api/orders/<int:order_id>")
 @require_auth
 def get_order(order_id):
