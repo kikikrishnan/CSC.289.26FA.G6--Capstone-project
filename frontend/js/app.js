@@ -28,8 +28,9 @@ let specialInstructions = "";
 
 const money = amount => "$" + Number(amount).toFixed(2);
 const isEmployee = account =>
-  account && ["employee", "manager"].includes(String(account.role || "").toLowerCase());
-
+  account && String(account.role || "").toLowerCase() === "employee";
+const isManager = account =>
+  account && String(account.role || "").toLowerCase() === "manager";
 function formatOrderDate(value) {
   if (!value) return "Unavailable";
 
@@ -87,20 +88,12 @@ async function api(path, options = {}) {
 }
 
 function nav() {
-  document.querySelector("#nav").innerHTML = user
-    ? `${isEmployee(user)
-      ? `<button onclick="page('currentorders')">Current Orders</button>`
-      : `<button onclick="page('menu')">Menu</button>
-         <button onclick="page('tracking')">Track Order</button>
-         <button onclick="page('cart')">Cart <b>${cart.length}</b></button>`}
-       <button onclick="logout()">Log out</button>`
-    : "";
   if (!user) {
     document.querySelector("#nav").innerHTML = "";
     return;
   }
 
-  if (user.role === "manager") {
+  if (isManager(user)) {
     document.querySelector("#nav").innerHTML = `
       <button onclick="page('salesReport')">Sales Reports</button>
       <button onclick="logout()">Log out</button>
@@ -108,12 +101,13 @@ function nav() {
     return;
   }
 
-  document.querySelector("#nav").innerHTML = `
-    <button onclick="page('menu')">Menu</button>
-    <button onclick="page('tracking')">Track Order</button>
-    <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
-    <button onclick="logout()">Log out</button>
-  `;
+  document.querySelector("#nav").innerHTML = isEmployee(user)
+    ? `<button onclick="page('currentorders')">Current Orders</button>
+       <button onclick="logout()">Log out</button>`
+    : `<button onclick="page('menu')">Menu</button>
+       <button onclick="page('tracking')">Track Order</button>
+       <button onclick="page('cart')">Cart <b>${cart.length}</b></button>
+       <button onclick="logout()">Log out</button>`;
 }
 
 function page(name) {
@@ -165,14 +159,7 @@ async function doLogin(event) {
     token = result.token;
     user = result.user;
     save();
-    page(isEmployee(user) ? "currentorders" : "menu");
-
-    if (user.role === "manager") {
-      page("salesReport");
-    } else {
-      page("menu");
-    }
-
+    page(isManager(user) ? "salesReport" : (isEmployee(user) ? "currentorders" : "menu"));
   } catch (error) {
     alert(error.message);
   }
@@ -702,8 +689,16 @@ async function currentorders(app) {
                 </p>
               </div>
             `).join("")}
+            <button class="primary" onclick="toggleStatusOptions(${currentOrder.order_id})">
+            Update Status
+            </button>
 
-            <button class="primary" onclick="updateOrderStatus(${currentOrder.order_id})">Update Status</button>
+           <div id="status-options-${currentOrder.order_id}" class="status-options" style="display:none;">
+           <button class="secondary" onclick="updateOrderStatus(${currentOrder.order_id}, 'Placed')">Placed</button>
+           <button class="secondary" onclick="updateOrderStatus(${currentOrder.order_id}, 'Preparing')">Preparing</button>
+           <button class="secondary" onclick="updateOrderStatus(${currentOrder.order_id}, 'Ready')">Ready</button>
+           <button class="secondary" onclick="updateOrderStatus(${currentOrder.order_id}, 'Completed')">Completed</button>
+            </div>
           </div>`).join("")}
       </section>`;
   } catch (error) {
@@ -719,16 +714,22 @@ async function currentorders(app) {
   }
 }
 
-async function updateOrderStatus(orderId) {
-  const newStatus = prompt("Enter new status (Placed, Preparing, Ready, Completed):");
-  if (!newStatus) return;
+function toggleStatusOptions(orderId) {
+  const options = document.querySelector(`#status-options-${orderId}`);
 
+  if (!options) return;
+
+    options.style.display =
+    options.style.display === "none" ? "flex" : "none";
+   }
+
+async function updateOrderStatus(orderId, newStatus) {
   try {
     await api(`/orders/${orderId}/status`, {
       method: "PUT",
       body: JSON.stringify({ status: newStatus })
     });
-    alert("Order status updated successfully.");
+
     page("currentorders");
   } catch (error) {
     alert(error.message);
@@ -897,7 +898,6 @@ async function salesReport(app) {
         }
       </section>
     `;
-
   } catch (error) {
     if (error.status === 401) {
       logout();
@@ -914,7 +914,6 @@ async function salesReport(app) {
 
 page(
   user && token
-    ? (user.role === "manager" ? "salesReport" : "menu")
+    ? (isManager(user) ? "salesReport" : (isEmployee(user) ? "currentorders" : "menu"))
     : "login"
 );
-page(user && token ? (isEmployee(user) ? "currentorders" : "menu") : "login");
