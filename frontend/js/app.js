@@ -16,6 +16,16 @@ let pizzas = [];
 let selectedPizza = null;
 let selectedSize = null;
 
+// Pizza customization options
+let customizationOptions = {
+  crusts: [],
+  toppings: []
+};
+
+let selectedCrust = null;
+let selectedToppings = [];
+let specialInstructions = "";
+
 const money = amount => "$" + Number(amount).toFixed(2);
 const isEmployee = account =>
   account && String(account.role || "").toLowerCase() === "employee";
@@ -327,40 +337,137 @@ async function menu(app) {
     </section>`;
 }
 
-function customize(pizzaId) {
+async function customize(pizzaId) {
   selectedPizza = pizzas.find(pizza => pizza.id === pizzaId);
+
+  if (!selectedPizza || !selectedPizza.sizes.length) {
+    alert("This pizza is unavailable.");
+    return;
+  }
+
   selectedSize = selectedPizza.sizes[0];
-  showCustomizeModal();
+
+  try {
+    customizationOptions = await api("/customization");
+
+    selectedCrust = customizationOptions.crusts[0] || null;
+    selectedToppings = [];
+    specialInstructions = "";
+
+    showCustomizeModal();
+  } catch (error) {
+    alert("Unable to load customization options: " + error.message);
+  }
 }
 
 function showCustomizeModal() {
+    const instructionsField = document.querySelector("#pizzaInstructions");
+
+  if (instructionsField) {
+    specialInstructions = instructionsField.value;
+  }
   document.querySelector("#modal")?.remove();
 
   const modal = document.createElement("div");
   modal.id = "modal";
   modal.className = "backdrop";
+
+  const totalPrice =
+    Number(selectedSize.price) +
+    Number(selectedCrust?.price || 0) +
+    selectedToppings.reduce(
+      (sum, topping) => sum + Number(topping.price), 0
+    );
+
   modal.innerHTML = `
-    <div class="modal">
+    <div class="modal" style="max-height:90vh;overflow-y:auto;">
       <button class="close" onclick="closeModal()">×</button>
       <div class="modalPizza">🍕</div>
-      <small>CHOOSE YOUR SIZE</small>
+
       <h2>${escapeHtml(selectedPizza.name)}</h2>
       <p>${escapeHtml(selectedPizza.description)}</p>
+
+      <h3>Choose Your Size</h3>
       <div class="choices">
         ${selectedPizza.sizes.map(size => `
           <button class="${size.id === selectedSize.id ? "selected" : ""}"
             onclick="selectSize(${size.id})">
             ${escapeHtml(size.size)}
             <small>${money(size.price)}</small>
-          </button>`).join("")}
+          </button>
+        `).join("")}
       </div>
+
+      <h3>Choose Your Crust</h3>
+      <div class="choices">
+        ${customizationOptions.crusts.map(crust => `
+          <button class="${selectedCrust?.id === crust.id ? "selected" : ""}"
+            onclick="selectCrust(${crust.id})">
+            ${escapeHtml(crust.name)}
+            <small>+${money(crust.price)}</small>
+          </button>
+        `).join("")}
+      </div>
+
+      <h3>Add Toppings</h3>
+      <div class="choices">
+        ${customizationOptions.toppings.map(topping => `
+          <button class="${
+            selectedToppings.some(t => t.id === topping.id) ? "selected" : ""
+          }" onclick="toggleTopping(${topping.id})">
+            ${escapeHtml(topping.name)}
+            <small>+${money(topping.price)}</small>
+          </button>
+        `).join("")}
+      </div>
+
+      <h3>Special Instructions</h3>
+      <textarea id="pizzaInstructions"
+        maxlength="500"
+        placeholder="Example: Light sauce, well done..."
+        oninput="specialInstructions = this.value"
+        style="width:100%;min-height:75px;"
+      >${escapeHtml(specialInstructions)}</textarea>
+
       <div class="modalFoot">
-        <button class="primary" onclick="addToCart()">Add to Cart · ${money(selectedSize.price)}</button>
+        <button class="primary" onclick="addToCart()">
+          Add to Cart · ${money(totalPrice)}
+        </button>
       </div>
-    </div>`;
+    </div>
+  `;
+
   document.body.appendChild(modal);
 }
+function selectCrust(crustId) {
+  selectedCrust = customizationOptions.crusts.find(
+    crust => crust.id === crustId
+  );
 
+  showCustomizeModal();
+}
+
+function toggleTopping(toppingId) {
+  const topping = customizationOptions.toppings.find(
+    topping => topping.id === toppingId
+  );
+
+  if (!topping) return;
+
+  const alreadySelected = selectedToppings.some(
+    selected => selected.id === toppingId
+  );
+
+  if (alreadySelected) {
+    selectedToppings = selectedToppings.filter(
+      selected => selected.id !== toppingId
+    );
+  } else {
+    selectedToppings.push(topping);
+  }
+
+  showCustomizeModal();
+}
 function selectSize(sizeId) {
   selectedSize = selectedPizza.sizes.find(size => size.id === sizeId);
   showCustomizeModal();
@@ -371,14 +478,28 @@ function closeModal() {
 }
 
 function addToCart() {
+  const totalPrice =
+    Number(selectedSize.price) +
+    Number(selectedCrust?.price || 0) +
+    selectedToppings.reduce(
+      (sum, topping) => sum + Number(topping.price), 0
+    );
+
   cart.push({
     id: Date.now(),
     pizza_id: selectedSize.id,
     name: selectedPizza.name,
     size: selectedSize.size,
-    price: selectedSize.price,
-    quantity: 1
+    price: Number(totalPrice.toFixed(2)),
+    quantity: 1,
+
+    crust_id: selectedCrust?.id || null,
+    crust: selectedCrust?.name || null,
+    topping_ids: selectedToppings.map(topping => topping.id),
+    toppings: selectedToppings.map(topping => topping.name),
+    special_instructions: specialInstructions.trim()
   });
+
   save();
   closeModal();
   page("cart");
@@ -409,12 +530,32 @@ function cartPage(app) {
         ${cart.map(item => `
           <div class="cart">
             <div class="icon">🍕</div>
-            <div><h3>${escapeHtml(item.name)}</h3>
-              <p>${escapeHtml(item.size)} · Qty: ${item.quantity}</p>
+            <div>
+              <h3>${escapeHtml(item.name)}</h3>
+              <p><strong>Size:</strong> ${escapeHtml(item.size)}</p>
+              <p><strong>Quantity:</strong> ${item.quantity}</p>
+              <p>
+                <strong>Crust:</strong>
+                ${escapeHtml(item.crust || "Standard")}
+              </p>
+              <p>
+                <strong>Toppings:</strong>
+                ${item.toppings && item.toppings.length
+                  ? item.toppings.map(t => escapeHtml(t)).join(", ")
+                  : "None"}
+              </p>
+              <p>
+                <strong>Special Instructions:</strong>
+                ${escapeHtml(item.special_instructions || "None")}
+              </p>
             </div>
             <b>${money(item.price * item.quantity)}</b>
-            <button class="link" onclick="removeItem(${item.id})">Remove</button>
-          </div>`).join("")}
+            <button class="link" onclick="removeItem(${item.id})">
+              Remove
+            </button>
+          </div>
+        `).join("")}
+
       </div>
       <div class="summary">
         <div>Subtotal <b>${money(subtotal())}</b></div>
@@ -456,7 +597,10 @@ async function placeOrder() {
       body: JSON.stringify({
         items: cart.map(item => ({
           pizza_id: item.pizza_id,
-          quantity: item.quantity
+          quantity: item.quantity,
+          crust_id: item.crust_id,
+          topping_ids: item.topping_ids || [],
+          special_instructions: item.special_instructions || ""
         }))
       })
     });
@@ -504,6 +648,47 @@ async function currentorders(app) {
             <div class="row"><span>Status</span><b>${escapeHtml(currentOrder.status)}</b></div>
             <div class="row"><span>Order Date</span><b>${formatOrderDate(currentOrder.order_date)}</b></div>
             <div class="row"><span>Total</span><b>${money(currentOrder.total_amount)}</b></div>
+            <div class="row"><span>Order Details</span></div>
+            ${(currentOrder.items || []).map(item => `
+              <div class="card">
+                <p>
+                  <strong>Pizza:</strong>
+                  ${escapeHtml(item.pizza_name)}
+                </p>
+
+                <p>
+                  <strong>Size:</strong>
+                  ${escapeHtml(item.pizza_size)}
+                </p>
+
+                <p>
+                  <strong>Quantity:</strong>
+                  ${item.quantity}
+                </p>
+
+                <p>
+                  <strong>Crust:</strong>
+                  ${escapeHtml(item.crust || "Standard")}
+                </p>
+
+                <p>
+                  <strong>Toppings:</strong>
+                  ${item.toppings && item.toppings.length
+                    ? item.toppings.map(t => escapeHtml(t)).join(", ")
+                    : "None"}
+                </p>
+
+                <p>
+                  <strong>Special Instructions:</strong>
+                  ${escapeHtml(item.special_instructions || "None")}
+                </p>
+
+                <p>
+                  <strong>Item Price:</strong>
+                  ${money(item.item_price)}
+                </p>
+              </div>
+            `).join("")}
             <button class="primary" onclick="toggleStatusOptions(${currentOrder.order_id})">
             Update Status
             </button>
@@ -591,9 +776,35 @@ async function tracking(app) {
                 </div>`).join("")}
             </div>
             <p class="center">Current status: <b>${escapeHtml(currentOrder.status)}</b></p>
-            <p>${currentOrder.items.map(item =>
-              `${escapeHtml(item.quantity)} × ${escapeHtml(item.size)} ${escapeHtml(item.name)}`
-            ).join("<br>")}</p>
+            <div class="order-items">
+              ${currentOrder.items.map(item => `
+                <div class="order-item">
+                  <p>
+                    <b>${escapeHtml(item.quantity)} ×
+                    ${escapeHtml(item.size)}
+                    ${escapeHtml(item.name)}</b>
+                  </p>
+                  <p>
+                    <b>Crust:</b>
+                    ${escapeHtml(item.crust || "Not specified")}
+                  </p>
+                  <p>
+                    <b>Toppings:</b>
+                    ${item.toppings && item.toppings.length
+                      ? item.toppings.map(t => escapeHtml(t)).join(", ")
+                      : "None"}
+                  </p>
+
+                  ${item.special_instructions ? `
+                    <p>
+                      <b>Special Instructions:</b>
+                      ${escapeHtml(item.special_instructions)}
+                    </p>
+                  ` : ""}
+                </div>
+              `).join("")}
+            </div>
+
           </div>
         `}).join("")}
         <button class="secondary" onclick="page('menu')">Order More Pizza</button>
