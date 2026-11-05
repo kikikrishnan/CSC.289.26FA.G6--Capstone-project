@@ -111,3 +111,23 @@ WHERE NOT EXISTS (
     WHERE existing.name = new_pizzas.name
       AND existing.size = new_pizzas.size
 );
+-- Available pizza crusts
+INSERT IGNORE INTO crusts (name, extra_price) VALUES
+('Hand-Tossed', 0.00),
+('Thin Crust', 0.00),
+('New York Style', 1.00),
+('Pan Pizza', 1.50),
+('Stuffed Crust', 2.50);
+
+-- Available pizza toppings
+INSERT IGNORE INTO toppings (name, extra_price) VALUES
+('Extra Cheese', 1.50),
+('Pepperoni', 1.50),
+('Bacon', 2.00),
+('Sausage', 1.75),
+('Mushrooms', 1.00),
+('Onions', 0.75),
+('Green Peppers', 0.75),
+('Black Olives', 1.00),
+('Pineapple', 1.00),
+('Jalapenos', 0.75);

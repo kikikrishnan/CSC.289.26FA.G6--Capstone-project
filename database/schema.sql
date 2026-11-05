@@ -42,3 +42,39 @@ CREATE TABLE IF NOT EXISTS order_items (
     FOREIGN KEY (pizza_id)
         REFERENCES pizzas(pizza_id)
 );
+-- Pizza customization: available crust options
+CREATE TABLE IF NOT EXISTS crusts (
+    crust_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    extra_price DECIMAL(6,2) NOT NULL DEFAULT 0.00
+);
+
+-- Pizza customization: available toppings
+CREATE TABLE IF NOT EXISTS toppings (
+    topping_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    extra_price DECIMAL(6,2) NOT NULL DEFAULT 0.00
+);
+
+-- Customization selections for each ordered pizza
+CREATE TABLE IF NOT EXISTS order_item_customizations (
+    customization_id INT AUTO_INCREMENT PRIMARY KEY,
+    order_item_id INT NOT NULL UNIQUE,
+    crust_id INT,
+    special_instructions VARCHAR(500),
+    FOREIGN KEY (order_item_id)
+        REFERENCES order_items(order_item_id),
+    FOREIGN KEY (crust_id)
+        REFERENCES crusts(crust_id)
+);
+
+-- Toppings selected for each ordered pizza
+CREATE TABLE IF NOT EXISTS order_item_toppings (
+    order_item_id INT NOT NULL,
+    topping_id INT NOT NULL,
+    PRIMARY KEY (order_item_id, topping_id),
+    FOREIGN KEY (order_item_id)
+        REFERENCES order_items(order_item_id),
+    FOREIGN KEY (topping_id)
+        REFERENCES toppings(topping_id)
+);
