@@ -543,12 +543,32 @@ function cartPage(app) {
         ${cart.map(item => `
           <div class="cart">
             <div class="icon">🍕</div>
-            <div><h3>${escapeHtml(item.name)}</h3>
-              <p>${escapeHtml(item.size)} · Qty: ${item.quantity}</p>
+            <div>
+              <h3>${escapeHtml(item.name)}</h3>
+              <p><strong>Size:</strong> ${escapeHtml(item.size)}</p>
+              <p><strong>Quantity:</strong> ${item.quantity}</p>
+              <p>
+                <strong>Crust:</strong>
+                ${escapeHtml(item.crust || "Standard")}
+              </p>
+              <p>
+                <strong>Toppings:</strong>
+                ${item.toppings && item.toppings.length
+                  ? item.toppings.map(t => escapeHtml(t)).join(", ")
+                  : "None"}
+              </p>
+              <p>
+                <strong>Special Instructions:</strong>
+                ${escapeHtml(item.special_instructions || "None")}
+              </p>
             </div>
             <b>${money(item.price * item.quantity)}</b>
-            <button class="link" onclick="removeItem(${item.id})">Remove</button>
-          </div>`).join("")}
+            <button class="link" onclick="removeItem(${item.id})">
+              Remove
+            </button>
+          </div>
+        `).join("")}
+
       </div>
       <div class="summary">
         <div>Subtotal <b>${money(subtotal())}</b></div>
@@ -641,6 +661,48 @@ async function currentorders(app) {
             <div class="row"><span>Status</span><b>${escapeHtml(currentOrder.status)}</b></div>
             <div class="row"><span>Order Date</span><b>${formatOrderDate(currentOrder.order_date)}</b></div>
             <div class="row"><span>Total</span><b>${money(currentOrder.total_amount)}</b></div>
+            <div class="row"><span>Order Details</span></div>
+            ${(currentOrder.items || []).map(item => `
+              <div class="card">
+                <p>
+                  <strong>Pizza:</strong>
+                  ${escapeHtml(item.pizza_name)}
+                </p>
+
+                <p>
+                  <strong>Size:</strong>
+                  ${escapeHtml(item.pizza_size)}
+                </p>
+
+                <p>
+                  <strong>Quantity:</strong>
+                  ${item.quantity}
+                </p>
+
+                <p>
+                  <strong>Crust:</strong>
+                  ${escapeHtml(item.crust || "Standard")}
+                </p>
+
+                <p>
+                  <strong>Toppings:</strong>
+                  ${item.toppings && item.toppings.length
+                    ? item.toppings.map(t => escapeHtml(t)).join(", ")
+                    : "None"}
+                </p>
+
+                <p>
+                  <strong>Special Instructions:</strong>
+                  ${escapeHtml(item.special_instructions || "None")}
+                </p>
+
+                <p>
+                  <strong>Item Price:</strong>
+                  ${money(item.item_price)}
+                </p>
+              </div>
+            `).join("")}
+
             <button class="primary" onclick="updateOrderStatus(${currentOrder.order_id})">Update Status</button>
           </div>`).join("")}
       </section>`;
@@ -713,9 +775,35 @@ async function tracking(app) {
                 </div>`).join("")}
             </div>
             <p class="center">Current status: <b>${escapeHtml(currentOrder.status)}</b></p>
-            <p>${currentOrder.items.map(item =>
-              `${escapeHtml(item.quantity)} × ${escapeHtml(item.size)} ${escapeHtml(item.name)}`
-            ).join("<br>")}</p>
+            <div class="order-items">
+              ${currentOrder.items.map(item => `
+                <div class="order-item">
+                  <p>
+                    <b>${escapeHtml(item.quantity)} ×
+                    ${escapeHtml(item.size)}
+                    ${escapeHtml(item.name)}</b>
+                  </p>
+                  <p>
+                    <b>Crust:</b>
+                    ${escapeHtml(item.crust || "Not specified")}
+                  </p>
+                  <p>
+                    <b>Toppings:</b>
+                    ${item.toppings && item.toppings.length
+                      ? item.toppings.map(t => escapeHtml(t)).join(", ")
+                      : "None"}
+                  </p>
+
+                  ${item.special_instructions ? `
+                    <p>
+                      <b>Special Instructions:</b>
+                      ${escapeHtml(item.special_instructions)}
+                    </p>
+                  ` : ""}
+                </div>
+              `).join("")}
+            </div>
+
           </div>
         `}).join("")}
         <button class="secondary" onclick="page('menu')">Order More Pizza</button>

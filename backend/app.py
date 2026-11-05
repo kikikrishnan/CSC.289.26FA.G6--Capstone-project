@@ -264,7 +264,9 @@ def get_customization():
 def get_employee_order_list():
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
+
     try:
+        # Get all orders
         cursor.execute(
             """
             SELECT
@@ -278,21 +280,97 @@ def get_employee_order_list():
             ORDER BY orders.order_date DESC
             """
         )
+
         orders = cursor.fetchall()
+
+        # Get all pizza items and their customizations
+        cursor.execute(
+            """
+            SELECT
+                oi.order_id,
+                oi.order_item_id,
+                oi.quantity,
+                oi.item_price,
+                p.name AS pizza_name,
+                p.size AS pizza_size,
+                c.name AS crust_name,
+                oic.special_instructions
+            FROM order_items AS oi
+            JOIN pizzas AS p
+                ON p.pizza_id = oi.pizza_id
+            LEFT JOIN order_item_customizations AS oic
+                ON oic.order_item_id = oi.order_item_id
+            LEFT JOIN crusts AS c
+                ON c.crust_id = oic.crust_id
+            ORDER BY oi.order_item_id
+            """
+        )
+
+        items = cursor.fetchall()
+
+        # Get toppings for each pizza item
+        cursor.execute(
+            """
+            SELECT
+                oit.order_item_id,
+                t.name AS topping_name
+            FROM order_item_toppings AS oit
+            JOIN toppings AS t
+                ON t.topping_id = oit.topping_id
+            ORDER BY oit.order_item_id, t.name
+            """
+        )
+
+        toppings = cursor.fetchall()
+
+        toppings_by_item = {}
+
+        for topping in toppings:
+            item_id = topping["order_item_id"]
+            toppings_by_item.setdefault(item_id, []).append(
+                topping["topping_name"]
+            )
+
+        items_by_order = {}
+
+        for item in items:
+            order_id = item["order_id"]
+
+            items_by_order.setdefault(order_id, []).append({
+                "order_item_id": item["order_item_id"],
+                "pizza_name": item["pizza_name"],
+                "pizza_size": item["pizza_size"],
+                "quantity": item["quantity"],
+                "item_price": float(item["item_price"]),
+                "crust": item["crust_name"],
+                "toppings": toppings_by_item.get(
+                    item["order_item_id"], []
+                ),
+                "special_instructions": (
+                    item["special_instructions"] or ""
+                ),
+            })
+
+        result = []
+
+        for order in orders:
+            result.append({
+                "order_id": order["order_id"],
+                "status": order["status"],
+                "total_amount": float(order["total_amount"]),
+                "order_date": (
+                    order["order_date"].isoformat()
+                    if order["order_date"] else None
+                ),
+                "customer_name": order["customer_name"],
+                "items": items_by_order.get(order["order_id"], []),
+            })
+
+        return jsonify(result)
+
     finally:
         cursor.close()
         connection.close()
-
-    return jsonify([
-        {
-            "order_id": order["order_id"],
-            "status": order["status"],
-            "total_amount": float(order["total_amount"]),
-            "order_date": order["order_date"].isoformat() if order["order_date"] else None,
-            "customer_name": order["customer_name"],
-        }
-        for order in orders
-    ])
 
 @app.put("/api/orders/<int:order_id>/status")
 @require_auth
@@ -561,11 +639,13 @@ def create_order():
         "total_amount": total,
         "status": "Placed",
     }), 201
+
 @app.get("/api/orders/<int:order_id>")
 @require_auth
 def get_order(order_id):
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
+
     try:
         cursor.execute(
             """
@@ -582,34 +662,84 @@ def get_order(order_id):
 
         cursor.execute(
             """
-            SELECT pizzas.name, pizzas.size, order_items.quantity,
-                   order_items.item_price
-            FROM order_items
-            JOIN pizzas ON pizzas.pizza_id = order_items.pizza_id
-            WHERE order_items.order_id = %s
+            SELECT
+                oi.order_item_id,
+                p.name,
+                p.size,
+                oi.quantity,
+                oi.item_price,
+                c.name AS crust,
+                oic.special_instructions
+            FROM order_items AS oi
+            JOIN pizzas AS p
+                ON p.pizza_id = oi.pizza_id
+            LEFT JOIN order_item_customizations AS oic
+                ON oic.order_item_id = oi.order_item_id
+            LEFT JOIN crusts AS c
+                ON c.crust_id = oic.crust_id
+            WHERE oi.order_id = %s
+            ORDER BY oi.order_item_id
             """,
             (order_id,),
         )
         items = cursor.fetchall()
+
+        item_ids = [item["order_item_id"] for item in items]
+        toppings_by_item = {}
+
+        if item_ids:
+            placeholders = ", ".join(["%s"] * len(item_ids))
+
+            cursor.execute(
+                f"""
+                SELECT
+                    oit.order_item_id,
+                    t.name AS topping_name
+                FROM order_item_toppings AS oit
+                JOIN toppings AS t
+                    ON t.topping_id = oit.topping_id
+                WHERE oit.order_item_id IN ({placeholders})
+                ORDER BY oit.order_item_id, t.name
+                """,
+                tuple(item_ids),
+            )
+
+            for topping in cursor.fetchall():
+                item_id = topping["order_item_id"]
+                toppings_by_item.setdefault(item_id, []).append(
+                    topping["topping_name"]
+                )
+
+        return jsonify({
+            "order_id": order["order_id"],
+            "status": order["status"],
+            "total_amount": float(order["total_amount"]),
+            "order_date": (
+                order["order_date"].isoformat()
+                if order["order_date"] else None
+            ),
+            "items": [
+                {
+                    "name": item["name"],
+                    "size": item["size"],
+                    "quantity": item["quantity"],
+                    "item_price": float(item["item_price"]),
+                    "crust": item["crust"],
+                    "toppings": toppings_by_item.get(
+                        item["order_item_id"], []
+                    ),
+                    "special_instructions": (
+                        item["special_instructions"] or ""
+                    ),
+                }
+                for item in items
+            ],
+        })
+
     finally:
         cursor.close()
         connection.close()
 
-    return jsonify({
-        "order_id": order["order_id"],
-        "status": order["status"],
-        "total_amount": float(order["total_amount"]),
-        "order_date": order["order_date"].isoformat() if order["order_date"] else None,
-        "items": [
-            {
-                "name": item["name"],
-                "size": item["size"],
-                "quantity": item["quantity"],
-                "item_price": float(item["item_price"]),
-            }
-            for item in items
-        ],
-    })
 
 @app.get("/api/reports/sales")
 @require_role("manager")
