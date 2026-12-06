@@ -312,13 +312,10 @@ async function menu(app) {
         <small>SLICE IT YOUR WAY</small>
         <h1>Good pizza.<br><span>Simple ordering.</span></h1>
         <p>Hi ${escapeHtml(user.name)}! Choose a pizza and place your order.</p>
-        <button class="primary" onclick="document.querySelector('#products').scrollIntoView()">
-          Browse Menu
-        </button>
+        
       </div><div class="heroPizza">🍕</div></div>
       <div class="heading" id="products">
         <div><small>OUR MENU</small><h2>Choose your pizza</h2></div>
-        <button class="secondary" onclick="page('cart')">View Cart</button>
       </div>
       <div class="grid">
         ${pizzas.map(pizza => `
@@ -635,13 +632,25 @@ async function currentorders(app) {
 
   try {
     const orders = await api("/employee/orders");
-    const sortedOrders = [...orders].sort((a, b) => b.order_id - a.order_id);
+    const groupedOrders = ["Placed", "Preparing", "Ready", "Completed"].map(status => ({
+      status,
+      orders: orders
+        .filter(currentOrder => currentOrder.status === status)
+        .sort((a, b) => {
+          const dateDifference =
+            Date.parse(b.order_date || "") - Date.parse(a.order_date || "");
+          return dateDifference || b.order_id - a.order_id;
+        })
+    }));
 
     app.innerHTML = `
       <section class="content narrow">
         <div class="heading"><small>CURRENT ORDERS</small><h1>Manage Orders</h1></div>
-        ${sortedOrders.length === 0 ? `<p>No current orders.</p>` : ""}
-        ${sortedOrders.map(currentOrder => `
+        ${orders.length === 0 ? `<p>No current orders.</p>` : ""}
+        ${groupedOrders.map(({ status, orders: statusOrders }) => statusOrders.length ? `
+          <div class="order-group">
+            <h2>${status}</h2>
+            ${statusOrders.map(currentOrder => `
           <div class="card">
             <div class="row"><span>Order ID</span><b>${currentOrder.order_id}</b></div>
             <div class="row"><span>Customer</span><b>${escapeHtml(currentOrder.customer_name)}</b></div>
@@ -689,9 +698,11 @@ async function currentorders(app) {
                 </p>
               </div>
             `).join("")}
-            <button class="primary" onclick="toggleStatusOptions(${currentOrder.order_id})">
-            Update Status
-            </button>
+            ${currentOrder.status !== "Completed" ? `
+              <button class="primary" onclick="toggleStatusOptions(${currentOrder.order_id})">
+                Update Status
+              </button>
+            ` : ""}
 
            <div id="status-options-${currentOrder.order_id}" class="status-options" style="display:none;">
            <button class="secondary" onclick="updateOrderStatus(${currentOrder.order_id}, 'Placed')">Placed</button>
@@ -700,6 +711,8 @@ async function currentorders(app) {
            <button class="secondary" onclick="updateOrderStatus(${currentOrder.order_id}, 'Completed')">Completed</button>
             </div>
           </div>`).join("")}
+          </div>
+        ` : "").join("")}
       </section>`;
   } catch (error) {
     if (error.status === 401) {

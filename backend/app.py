@@ -172,7 +172,11 @@ def login():
         cursor.close()
         connection.close()
 
-    if not user or not check_password_hash(user["password_hash"], password):
+    if (
+        not user
+        or user["role"] != "customer"
+        or not check_password_hash(user["password_hash"], password)
+    ):
         return error("Email or password is incorrect.", 401)
 
     return auth_response(user)
@@ -801,63 +805,6 @@ def sales_report():
             ],
         }
     )
-
-@app.get("/api/reports/sales")
-@require_role("manager")
-def sales_report():
-    connection = get_db_connection()
-    cursor = connection.cursor(dictionary=True)
-
-    try:
-        cursor.execute(
-            """
-            SELECT
-                COUNT(*) AS total_orders,
-                COALESCE(SUM(total_amount), 0) AS total_sales,
-                COALESCE(AVG(total_amount), 0) AS average_order
-            FROM orders
-            WHERE status = 'Completed'
-            """
-        )
-        summary = cursor.fetchone()
-
-        cursor.execute(
-            """
-            SELECT
-                orders.order_id,
-                users.name AS customer_name,
-                orders.total_amount,
-                orders.status,
-                orders.order_date
-            FROM orders
-            JOIN users ON users.user_id = orders.user_id
-            WHERE orders.status = 'Completed'
-            ORDER BY orders.order_date DESC
-            """
-        )
-        completed_orders = cursor.fetchall()
-    finally:
-        cursor.close()
-        connection.close()
-
-    return jsonify({
-        "summary": {
-            "total_orders": summary["total_orders"],
-            "total_sales": float(summary["total_sales"]),
-            "average_order": float(summary["average_order"]),
-        },
-        "orders": [
-            {
-                "order_id": order["order_id"],
-                "customer_name": order["customer_name"],
-                "total_amount": float(order["total_amount"]),
-                "status": order["status"],
-                "order_date": order["order_date"].isoformat() if order["order_date"] else None,
-            }
-            for order in completed_orders
-        ],
-    })
-
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
