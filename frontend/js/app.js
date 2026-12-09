@@ -836,6 +836,10 @@ async function tracking(app) {
 }
 
 async function salesReport(app) {
+  const startDate = document.querySelector("#sales-start-date")?.value || "";
+  const endDate = document.querySelector("#sales-end-date")?.value || "";
+  const status = document.querySelector("#sales-status")?.value || "Completed";
+
   app.innerHTML = `
     <section class="content narrow">
       <p>Loading sales report...</p>
@@ -843,7 +847,12 @@ async function salesReport(app) {
   `;
 
   try {
-    const report = await api("/reports/sales");
+    const reportFilters = new URLSearchParams();
+    if (startDate) reportFilters.set("start_date", startDate);
+    if (endDate) reportFilters.set("end_date", endDate);
+    reportFilters.set("status", status);
+
+    const report = await api(`/reports/sales?${reportFilters.toString()}`);
 
     app.innerHTML = `
       <section class="content narrow">
@@ -853,6 +862,28 @@ async function salesReport(app) {
             <h1>Sales Reports</h1>
           </div>
         </div>
+
+        <form class="card report-filters" onsubmit="filterSalesReport(event)">
+          <label>
+            From date
+            <input id="sales-start-date" type="date" value="${escapeHtml(startDate)}">
+          </label>
+          <label>
+            To date
+            <input id="sales-end-date" type="date" value="${escapeHtml(endDate)}">
+          </label>
+          <label>
+            Order status
+            <select id="sales-status">
+              <option value="Completed" ${status === "Completed" ? "selected" : ""}>Completed</option>
+              <option value="Placed" ${status === "Placed" ? "selected" : ""}>Placed</option>
+              <option value="Preparing" ${status === "Preparing" ? "selected" : ""}>Preparing</option>
+              <option value="Ready" ${status === "Ready" ? "selected" : ""}>Ready</option>
+              <option value="all" ${status === "all" ? "selected" : ""}>All statuses</option>
+            </select>
+          </label>
+          <button class="primary" type="submit">Apply Filters</button>
+        </form>
 
         <div class="card">
           <h2>Sales Summary</h2>
@@ -875,7 +906,41 @@ async function salesReport(app) {
 
         <div class="heading">
           <div>
-            <small>COMPLETED ORDERS</small>
+            <small>DAILY BREAKDOWN</small>
+            <h2>Daily Sales</h2>
+          </div>
+        </div>
+
+        ${
+          report.daily_sales.length
+            ? `<div class="daily-sales-list">
+                ${report.daily_sales.map(day => `
+                  <div class="card">
+                    <h3>${formatReportDate(day.date)}</h3>
+                    <div class="row">
+                      <span>Orders</span>
+                      <b>${day.total_orders}</b>
+                    </div>
+                    <div class="row">
+                      <span>Sales</span>
+                      <b>${money(day.total_sales)}</b>
+                    </div>
+                    <div class="row">
+                      <span>Average Order</span>
+                      <b>${money(day.average_order)}</b>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>`
+            : `<div class="empty">
+                <h2>No sales for these filters</h2>
+                <p>Try a different date range or order status.</p>
+              </div>`
+        }
+
+        <div class="heading">
+          <div>
+            <small>FILTERED ORDERS</small>
             <h2>Order Details</h2>
           </div>
         </div>
@@ -890,6 +955,11 @@ async function salesReport(app) {
                   </div>
 
                   <p>
+                    Date:
+                    <b>${formatOrderDate(order.order_date)}</b>
+                  </p>
+
+                  <p>
                     Customer:
                     <b>${escapeHtml(order.customer_name)}</b>
                   </p>
@@ -902,10 +972,8 @@ async function salesReport(app) {
               `).join("")
             : `
                 <div class="empty">
-                  <h2>No completed orders</h2>
-                  <p>
-                    Completed orders will appear in the sales report.
-                  </p>
+                  <h2>No orders found</h2>
+                  <p>Try a different date range or order status.</p>
                 </div>
               `
         }
@@ -923,6 +991,20 @@ async function salesReport(app) {
       </section>
     `;
   }
+}
+
+function filterSalesReport(event) {
+  event.preventDefault();
+  salesReport(document.querySelector("#app"));
+}
+
+function formatReportDate(value) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric"
+  });
 }
 
 page(
