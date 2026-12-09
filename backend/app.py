@@ -1,5 +1,6 @@
 import os
 from collections import defaultdict
+from datetime import date
 from functools import wraps
 
 from flask import Flask, g, jsonify, request
@@ -748,24 +749,74 @@ def get_order(order_id):
 @app.get("/api/reports/sales")
 @require_role("manager")
 def sales_report():
+    start_date = request.args.get("start_date", "").strip()
+    end_date = request.args.get("end_date", "").strip()
+    status = request.args.get("status", "Completed").strip()
+    allowed_statuses = {"all", "Placed", "Preparing", "Ready", "Completed"}
+
+    try:
+        if start_date:
+            if date.fromisoformat(start_date).isoformat() != start_date:
+                raise ValueError
+        if end_date:
+            if date.fromisoformat(end_date).isoformat() != end_date:
+                raise ValueError
+    except ValueError:
+        return error("Dates must use YYYY-MM-DD format.", 400)
+
+    if start_date and end_date and start_date > end_date:
+        return error("Start date must be on or before end date.", 400)
+    if status not in allowed_statuses:
+        return error("Invalid order status.", 400)
+
+    conditions = []
+    parameters = []
+    if start_date:
+        conditions.append("orders.order_date >= %s")
+        parameters.append(start_date)
+    if end_date:
+        conditions.append("orders.order_date < DATE_ADD(%s, INTERVAL 1 DAY)")
+        parameters.append(end_date)
+    if status != "all":
+        conditions.append("orders.status = %s")
+        parameters.append(status)
+
+    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
 
     try:
         cursor.execute(
-            """
+            f"""
             SELECT
                 COUNT(*) AS total_orders,
                 COALESCE(SUM(total_amount), 0) AS total_sales,
                 COALESCE(AVG(total_amount), 0) AS average_order
             FROM orders
-            WHERE status = 'Completed'
-            """
+            {where_clause}
+            """,
+            tuple(parameters),
         )
         summary = cursor.fetchone()
 
         cursor.execute(
-            """
+            f"""
+            SELECT
+                DATE(orders.order_date) AS report_date,
+                COUNT(*) AS total_orders,
+                COALESCE(SUM(orders.total_amount), 0) AS total_sales,
+                COALESCE(AVG(orders.total_amount), 0) AS average_order
+            FROM orders
+            {where_clause}
+            GROUP BY DATE(orders.order_date)
+            ORDER BY report_date DESC
+            """,
+            tuple(parameters),
+        )
+        daily_sales = cursor.fetchall()
+
+        cursor.execute(
+            f"""
             SELECT
                 orders.order_id,
                 users.name AS customer_name,
@@ -774,11 +825,12 @@ def sales_report():
                 orders.order_date
             FROM orders
             JOIN users ON users.user_id = orders.user_id
-            WHERE orders.status = 'Completed'
+            {where_clause}
             ORDER BY orders.order_date DESC
-            """
+            """,
+            tuple(parameters),
         )
-        completed_orders = cursor.fetchall()
+        orders = cursor.fetchall()
 
     finally:
         cursor.close()
@@ -791,6 +843,15 @@ def sales_report():
                 "total_sales": float(summary["total_sales"]),
                 "average_order": float(summary["average_order"]),
             },
+            "daily_sales": [
+                {
+                    "date": report["report_date"].isoformat(),
+                    "total_orders": report["total_orders"],
+                    "total_sales": float(report["total_sales"]),
+                    "average_order": float(report["average_order"]),
+                }
+                for report in daily_sales
+            ],
             "orders": [
                 {
                     "order_id": order["order_id"],
@@ -801,7 +862,7 @@ def sales_report():
                         order["order_date"].isoformat() if order["order_date"] else None
                     ),
                 }
-                for order in completed_orders
+                for order in orders
             ],
         }
     )
